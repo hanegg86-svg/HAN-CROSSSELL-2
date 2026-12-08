@@ -112,7 +112,7 @@
                   <div class="text-[10px] text-slate-400">ดึงข้อความจากภาพถ่าย/เอกสาร</div>
                 </div>
               </button>
-              <button id="openPptxModalBtn" type="button" onclick="openPptxExportModal()"
+              <button id="openPptxModalBtn" type="button" onclick="if(typeof openPptxExportModal==='function'){openPptxExportModal();}else{alert('ไม่สามารถโหลดไฟล์ pptx-export.js ได้ (โปรดตรวจสอบชื่อไฟล์ตัวพิมพ์เล็กทั้งหมดและรีเฟรชหน้าเว็บ)');}"
                       class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-orange-50 text-slate-700 hover:text-orange-800 text-left text-xs font-medium transition-colors">
                 <span class="w-7 h-7 rounded-lg bg-orange-100 text-orange-600 flex items-center justify-center text-sm shrink-0">📽️</span>
                 <div>
@@ -751,7 +751,7 @@
                           class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-indigo-50 text-slate-700 hover:text-indigo-700 text-left text-xs font-medium transition-colors">
                     <span>📋</span> <span>Export Weekly (เลือกงาน + AI)</span>
                   </button>
-                  <button type="button" onclick="openPptxExportModal(); closeWeeklyToolsMenu();"
+                  <button type="button" onclick="closeWeeklyToolsMenu(); if(typeof openPptxExportModal==='function'){openPptxExportModal();}else{alert('ไม่สามารถโหลดไฟล์ pptx-export.js ได้ (โปรดตรวจสอบชื่อไฟล์ตัวพิมพ์เล็กทั้งหมดและรีเฟรชหน้าเว็บ)');}"
                           class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-orange-50 text-slate-700 hover:text-orange-700 text-left text-xs font-medium transition-colors">
                     <span>📽️</span> <span>Export PowerPoint (.pptx)</span>
                   </button>
