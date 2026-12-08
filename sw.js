@@ -1,4 +1,4 @@
-```javascript
+
 /**
  * Service Worker - sw.js
  * จัดการ Caching ด้วยกลยุทธ์ Network-First สำหรับโหมด Offline PWA
@@ -84,4 +84,3 @@ self.addEventListener('fetch', (event) => {
       })
   );
 });
-```

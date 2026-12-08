@@ -1,4 +1,4 @@
-```javascript
+
 /**
  * PowerPoint Export Module (pptx-export.js) — Executive Edition
  * สร้างไฟล์ PowerPoint (.pptx) ด้วย PptxGenJS แบบ Widescreen 16:9 ดีไซน์ระดับผู้บริหารทีมขาย
@@ -2633,4 +2633,3 @@ window.toggleSinglePptxProject = toggleSinglePptxProject;
 window.toggleAllPptxProjects = toggleAllPptxProjects;
 window.updatePptxExportPreviewStats = updatePptxExportPreviewStats;
 window.executePptxExport = executePptxExport;
-```
