@@ -1,10 +1,11 @@
+```html
 <!DOCTYPE html>
 <html lang="th">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Sales & Cross-sell Analytics Dashboard</title>
-  
+
   <!-- PWA & App Icons -->
   <link rel="manifest" href="manifest.json">
   <link rel="icon" type="image/png" href="icon.png">
@@ -21,146 +22,209 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
   <!-- PptxGenJS (PowerPoint Export) -->
   <script src="https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js"></script>
-  
+
   <!-- Custom Stylesheet -->
   <link rel="stylesheet" href="style.css">
   <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet">
 </head>
-<body class="bg-slate-50 text-slate-800 min-h-screen">
-  <!-- Header (กะทัดรัดและเลื่อนตามหน้าจอบนมือถือ คงรูปแบบ Sticky บนหน้าจอคอมพิวเตอร์) -->
-  <header class="bg-white border-b border-slate-200 md:sticky md:top-0 z-30 shadow-sm">
-    <div class="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-2.5 md:py-4 flex flex-col md:flex-row justify-between items-stretch md:items-center gap-2 md:gap-4">
-      <div class="flex items-center justify-between gap-2">
-        <div class="flex items-center gap-2 md:gap-3 min-w-0">
-          <img src="icon.png" alt="App Icon" class="w-8 h-8 md:w-10 md:h-10 rounded-xl shadow-sm object-cover border border-slate-100 shrink-0" onerror="this.style.display='none'">
+<body class="bg-[#f6f8fb] text-slate-800 min-h-screen flex flex-col">
+
+  <!-- Clean Sticky Top Navigation & Filter Bar -->
+  <header class="bg-white/95 backdrop-blur-md border-b border-slate-200/80 md:sticky md:top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <!-- Top Row: Brand & Consolidated Action Menus -->
+      <div class="h-14 md:h-16 flex items-center justify-between gap-3">
+        <!-- Brand -->
+        <div class="flex items-center gap-3 min-w-0">
+          <div class="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-sm shrink-0 overflow-hidden">
+            <img src="icon.png" alt="App Icon" class="w-full h-full object-cover" onerror="this.style.display='none'; this.parentElement.innerHTML='📊';">
+          </div>
           <div class="min-w-0">
-            <h1 class="text-base sm:text-xl md:text-2xl font-bold text-slate-900 tracking-tight flex items-center gap-1.5 md:gap-2 truncate">
-              <span>📊</span> <span class="truncate">Sales & Cross-sell Analytics Dashboard</span>
+            <h1 class="text-sm sm:text-base md:text-lg font-bold text-slate-900 tracking-tight truncate">
+              Sales & Cross-sell Analytics
             </h1>
-            <p class="hidden md:block text-sm text-slate-500 mt-0.5">
-              ดึงกลุ่มสินค้าจาก Column E คำนวณ Ropp vs Act รายโครงการ พร้อมระบบ Forecast, Matrix, Dealer และ Site Photo / AI Site Visit
+            <p class="hidden sm:block text-[11px] text-slate-400 truncate">
+              Ropp vs Actual • Dealer • Forecast Matrix • Site Visit AI
             </p>
           </div>
         </div>
-        <!-- ปุ่มเปิด/ปิดแถบเครื่องมือบนหน้าจอมือถือ -->
-        <button id="toggleMobileHeaderToolsBtn" type="button" onclick="toggleMobileHeaderTools()" class="md:hidden inline-flex items-center gap-1 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 text-[11px] font-semibold px-2.5 py-1.5 rounded-lg shrink-0 transition-all">
+
+        <!-- Mobile Menu Toggle -->
+        <button id="toggleMobileHeaderToolsBtn" type="button" onclick="toggleMobileHeaderTools()"
+                class="md:hidden inline-flex items-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold px-3 py-1.5 rounded-lg transition-colors shrink-0">
           <span>⚙️</span> <span>เมนู</span>
         </button>
-      </div>
-      
-      <div class="flex flex-col md:flex-row md:flex-wrap items-stretch md:items-center gap-1.5 md:gap-2">
-        <!-- แถวตัวกรองหลัก (โครงการ + หน่วย + ช่วงเวลาหลัก) -->
-        <div class="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 md:gap-2">
-          <!-- ตัวกรองโครงการหลัก (Master Project Filter) จุดเดียวคุมทั้ง App -->
-          <div class="inline-flex items-center gap-1 bg-indigo-50 border border-indigo-200 px-2 py-1 md:px-3 md:py-1.5 rounded-lg text-[11px] md:text-xs font-semibold shadow-sm min-w-0">
-            <span class="text-indigo-900 shrink-0">🏗️<span class="hidden sm:inline"> โครงการ:</span></span>
-            <select id="masterProjectSelect" class="bg-white text-indigo-700 font-bold px-1.5 py-0.5 rounded border border-indigo-300 focus:outline-none cursor-pointer w-full sm:max-w-[180px] md:max-w-[220px] truncate">
-              <option value="all">เลือกโครงการทั้งหมด</option>
-            </select>
-          </div>
 
-          <!-- หน่วยแสดงผล -->
-          <div class="inline-flex items-center gap-1 bg-indigo-50 border border-indigo-200 px-2 py-1 md:px-3 md:py-1.5 rounded-lg text-[11px] md:text-xs font-semibold shadow-sm min-w-0">
-            <span class="text-indigo-900 shrink-0">📊<span class="hidden sm:inline"> หน่วย:</span></span>
-            <select id="unitDisplayModeSelect" class="bg-white text-indigo-700 font-bold px-1.5 py-0.5 rounded border border-indigo-300 focus:outline-none cursor-pointer w-full sm:w-auto">
-              <option value="baht">มูลค่า (บาท)</option>
-              <option value="unit">ปริมาณ (หน่วยสินค้า)</option>
-            </select>
-          </div>
-
-          <!-- ตัวกรองช่วงเวลาหลัก (Master Period Filter เชื่อมโยงกับกราฟเปรียบเทียบ Ropp vs Actual) -->
-          <div class="col-span-2 inline-flex items-center gap-1 bg-emerald-50 border border-emerald-200 px-2 py-1 md:px-3 md:py-1.5 rounded-lg text-[11px] md:text-xs font-semibold shadow-sm min-w-0">
-            <span class="text-emerald-900 shrink-0">📅<span class="hidden sm:inline"> ช่วงเวลา:</span></span>
-            <select id="masterStartMonthSelect" class="bg-white text-emerald-800 font-bold px-1.5 py-0.5 rounded border border-emerald-300 focus:outline-none cursor-pointer flex-1 sm:w-auto min-w-0">
-              <option value="0">เริ่มต้น</option>
-            </select>
-            <span class="text-emerald-700 shrink-0">ถึง</span>
-            <select id="masterEndMonthSelect" class="bg-white text-emerald-800 font-bold px-1.5 py-0.5 rounded border border-emerald-300 focus:outline-none cursor-pointer flex-1 sm:w-auto min-w-0">
-              <option value="0">สิ้นสุด</option>
-            </select>
-            <button type="button" onclick="resetMasterMonthRange()" title="รีเซ็ตช่วงเวลาทั้งหมด"
-                    class="ml-0.5 px-1.5 py-0.5 bg-white hover:bg-emerald-100 text-emerald-700 border border-emerald-300 rounded text-[10px] font-bold shrink-0 transition-colors">
-              ทั้งหมด
+        <!-- Desktop / Expandable Consolidated Action Menus -->
+        <div id="headerToolsContainer" class="hidden md:flex items-center gap-2">
+          <!-- 1. Upload Data Dropdown -->
+          <div class="relative">
+            <button type="button" onclick="toggleHeaderMenu('headerUploadMenu', event)"
+                    class="inline-flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold px-3.5 py-2 rounded-xl shadow-sm transition-all">
+              <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
+              <span>อัปโหลดไฟล์</span>
+              <svg class="w-3.5 h-3.5 opacity-80" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
             </button>
+            <div id="headerUploadMenu" class="header-dropdown-menu dropdown-panel hidden absolute right-0 mt-2 w-64 bg-white border border-slate-200 rounded-2xl shadow-xl z-50 p-2 space-y-1">
+              <div class="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">นำเข้าข้อมูล CSV</div>
+              <label for="salesFileInput" class="flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-indigo-50 text-slate-700 hover:text-indigo-700 cursor-pointer text-xs font-medium transition-colors">
+                <span class="w-7 h-7 rounded-lg bg-indigo-100 text-indigo-600 flex items-center justify-center text-sm shrink-0">📊</span>
+                <div>
+                  <div class="font-semibold">ไฟล์ยอดขายหลัก (CSV)</div>
+                  <div class="text-[10px] text-slate-400">ReviseOppReport</div>
+                </div>
+              </label>
+              <label for="dealerFileInput" class="flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-emerald-50 text-slate-700 hover:text-emerald-700 cursor-pointer text-xs font-medium transition-colors">
+                <span class="w-7 h-7 rounded-lg bg-emerald-100 text-emerald-600 flex items-center justify-center text-sm shrink-0">🏬</span>
+                <div>
+                  <div class="font-semibold">ไฟล์ผู้แทนจำหน่าย (Dealer)</div>
+                  <div class="text-[10px] text-slate-400">Actual_RUNIT &amp; NetAmount</div>
+                </div>
+              </label>
+              <label for="priceFileInput" class="flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-amber-50 text-slate-700 hover:text-amber-700 cursor-pointer text-xs font-medium transition-colors">
+                <span class="w-7 h-7 rounded-lg bg-amber-100 text-amber-600 flex items-center justify-center text-sm shrink-0">🏷️</span>
+                <div>
+                  <div class="font-semibold">ตารางราคาต่อหน่วย (CSV)</div>
+                  <div class="text-[10px] text-slate-400">ใช้คำนวณมูลค่า (บาท)</div>
+                </div>
+              </label>
+            </div>
+            <input type="file" id="salesFileInput" accept=".csv" class="hidden" />
+            <input type="file" id="dealerFileInput" accept=".csv" class="hidden" />
+            <input type="file" id="priceFileInput" accept=".csv" class="hidden" />
+          </div>
+
+          <!-- 2. Export & AI Dropdown -->
+          <div class="relative">
+            <button type="button" onclick="toggleHeaderMenu('headerExportAiMenu', event)"
+                    class="inline-flex items-center gap-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-semibold px-3.5 py-2 rounded-xl shadow-xs transition-all">
+              <span>✨</span>
+              <span>ส่งออก &amp; AI</span>
+              <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+            </button>
+            <div id="headerExportAiMenu" class="header-dropdown-menu dropdown-panel hidden absolute right-0 mt-2 w-64 bg-white border border-slate-200 rounded-2xl shadow-xl z-50 p-2 space-y-1">
+              <div class="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">เครื่องมืออัจฉริยะและรายงาน</div>
+              <button id="openSiteVisitModalBtn" type="button"
+                      class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-sky-50 text-slate-700 hover:text-sky-800 text-left text-xs font-medium transition-colors">
+                <span class="w-7 h-7 rounded-lg bg-sky-100 text-sky-600 flex items-center justify-center text-sm shrink-0">🤖</span>
+                <div>
+                  <div class="font-semibold">สแกนวิเคราะห์หน้างานด้วย AI</div>
+                  <div class="text-[10px] text-slate-400">ดึงข้อความจากภาพถ่าย/เอกสาร</div>
+                </div>
+              </button>
+              <button id="openPptxModalBtn" type="button" onclick="openPptxExportModal()"
+                      class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-orange-50 text-slate-700 hover:text-orange-800 text-left text-xs font-medium transition-colors">
+                <span class="w-7 h-7 rounded-lg bg-orange-100 text-orange-600 flex items-center justify-center text-sm shrink-0">📽️</span>
+                <div>
+                  <div class="font-semibold">Export PowerPoint (.pptx)</div>
+                  <div class="text-[10px] text-slate-400">สไลด์ KPI, กราฟ &amp; Site Report</div>
+                </div>
+              </button>
+            </div>
+          </div>
+
+          <!-- 3. Settings & Data Management Dropdown -->
+          <div class="relative">
+            <button type="button" onclick="toggleHeaderMenu('headerSettingsMenu', event)"
+                    class="inline-flex items-center gap-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-semibold px-3 py-2 rounded-xl shadow-xs transition-all"
+                    title="ตั้งค่าและจัดการข้อมูล">
+              <span>⚙️</span>
+              <span class="hidden lg:inline">จัดการข้อมูล</span>
+              <span id="activeMergeCountBadge" class="hidden bg-teal-600 text-white text-[10px] px-1.5 py-0.2 rounded-full font-bold">0</span>
+            </button>
+            <div id="headerSettingsMenu" class="header-dropdown-menu dropdown-panel hidden absolute right-0 mt-2 w-64 bg-white border border-slate-200 rounded-2xl shadow-xl z-50 p-2 space-y-1">
+              <div class="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">การตั้งค่า &amp; สำรองข้อมูล</div>
+              <button id="openMergeProjectsModalBtn" type="button" onclick="openMergeProjectsModal()"
+                      class="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-teal-50 text-slate-700 hover:text-teal-800 text-left text-xs font-medium transition-colors">
+                <span class="flex items-center gap-2.5">
+                  <span class="w-7 h-7 rounded-lg bg-teal-100 text-teal-700 flex items-center justify-center text-sm shrink-0">🔗</span>
+                  <span class="font-semibold">รวมข้อมูลโครงการ</span>
+                </span>
+              </button>
+              <button id="openGeminiModalBtn" type="button"
+                      class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-purple-50 text-slate-700 hover:text-purple-800 text-left text-xs font-medium transition-colors">
+                <span class="w-7 h-7 rounded-lg bg-purple-100 text-purple-700 flex items-center justify-center text-sm shrink-0">🔑</span>
+                <span id="apiKeyBtnLabel" class="font-semibold">ตั้งค่า Gemini Key</span>
+              </button>
+              <div class="border-t border-slate-100 my-1"></div>
+              <button id="openBackupModalBtn" type="button" onclick="openBackupJsonModal()"
+                      class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-slate-100 text-slate-700 text-left text-xs font-medium transition-colors">
+                <span class="w-7 h-7 rounded-lg bg-slate-100 text-slate-600 flex items-center justify-center text-sm shrink-0">💾</span>
+                <span class="font-semibold">Backup JSON</span>
+              </button>
+              <label for="restoreJsonFileInput"
+                     class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-slate-100 text-slate-700 cursor-pointer text-xs font-medium transition-colors">
+                <span class="w-7 h-7 rounded-lg bg-slate-100 text-slate-600 flex items-center justify-center text-sm shrink-0">📥</span>
+                <span class="font-semibold">Restore JSON</span>
+              </label>
+              <input type="file" id="restoreJsonFileInput" accept=".json,application/json" class="hidden" />
+            </div>
           </div>
         </div>
+      </div>
 
-        <!-- กลุ่มปุ่มเครื่องมือและอัปโหลดไฟล์ (พับเก็บได้บนมือถือ แสดงเต็มบนคอมพิวเตอร์) -->
-        <div id="headerToolsContainer" class="hidden md:flex grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 md:gap-2 pt-1.5 md:pt-0 border-t border-slate-100 md:border-none">
-          <!-- ปุ่มรวมข้อมูลโครงการ (เฉพาะ Actual และ Report Site Visit) -->
-          <button id="openMergeProjectsModalBtn" type="button" onclick="openMergeProjectsModal()" class="inline-flex items-center justify-center md:justify-start gap-1.5 bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-300 text-[11px] md:text-xs font-semibold px-2.5 py-1.5 md:px-3 md:py-2 rounded-lg transition-all shadow-sm">
-            <span>🔗</span> <span>รวมข้อมูลโครงการ</span>
-            <span id="activeMergeCountBadge" class="hidden bg-teal-600 text-white text-[10px] px-1.5 py-0.2 rounded-full font-bold">0</span>
+      <!-- Second Row: Unified Master Filter Bar -->
+      <div class="py-2.5 border-t border-slate-100 flex flex-wrap items-center gap-2 text-xs">
+        <div class="flex items-center gap-1.5 bg-slate-50 border border-slate-200/80 px-2.5 py-1.5 rounded-xl flex-1 sm:flex-initial min-w-[200px]">
+          <span class="text-slate-400 font-medium shrink-0">โครงการ:</span>
+          <select id="masterProjectSelect" class="bg-transparent text-slate-800 font-semibold focus:outline-none cursor-pointer w-full sm:max-w-[220px] truncate">
+            <option value="all">เลือกโครงการทั้งหมด</option>
+          </select>
+        </div>
+
+        <div class="flex items-center gap-1.5 bg-slate-50 border border-slate-200/80 px-2.5 py-1.5 rounded-xl">
+          <span class="text-slate-400 font-medium shrink-0">หน่วย:</span>
+          <select id="unitDisplayModeSelect" class="bg-transparent text-indigo-700 font-semibold focus:outline-none cursor-pointer">
+            <option value="baht">มูลค่า (บาท)</option>
+            <option value="unit">ปริมาณ (หน่วยสินค้า)</option>
+          </select>
+        </div>
+
+        <div class="flex items-center gap-1.5 bg-slate-50 border border-slate-200/80 px-2.5 py-1.5 rounded-xl flex-1 sm:flex-initial min-w-[240px]">
+          <span class="text-slate-400 font-medium shrink-0">ช่วงเวลา:</span>
+          <select id="masterStartMonthSelect" class="bg-transparent text-slate-800 font-semibold focus:outline-none cursor-pointer flex-1 sm:w-auto min-w-0">
+            <option value="0">เริ่มต้น</option>
+          </select>
+          <span class="text-slate-400">–</span>
+          <select id="masterEndMonthSelect" class="bg-transparent text-slate-800 font-semibold focus:outline-none cursor-pointer flex-1 sm:w-auto min-w-0">
+            <option value="0">สิ้นสุด</option>
+          </select>
+          <button type="button" onclick="resetMasterMonthRange()" title="รีเซ็ตช่วงเวลาทั้งหมด"
+                  class="ml-1 px-2 py-0.5 bg-white hover:bg-indigo-50 text-indigo-600 border border-slate-200 rounded-md text-[10px] font-semibold shrink-0 transition-colors">
+            ทั้งหมด
           </button>
-
-          <!-- ปุ่มตั้งค่า Gemini Key -->
-          <button id="openGeminiModalBtn" type="button" class="inline-flex items-center justify-center md:justify-start gap-1.5 bg-purple-50 hover:bg-purple-100 text-purple-800 border border-purple-300 text-[11px] md:text-xs font-semibold px-2.5 py-1.5 md:px-3 md:py-2 rounded-lg transition-all shadow-sm">
-            <span>🔑</span> <span id="apiKeyBtnLabel">ตั้งค่า Gemini Key</span>
-          </button>
-
-          <!-- ปุ่ม Backup & Restore JSON -->
-          <button id="openBackupModalBtn" type="button" onclick="openBackupJsonModal()" class="inline-flex items-center justify-center md:justify-start gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 text-[11px] md:text-xs font-semibold px-2.5 py-1.5 md:px-3 md:py-2 rounded-lg transition-all shadow-sm">
-            <span>💾</span> Backup JSON
-          </button>
-          <label for="restoreJsonFileInput" class="cursor-pointer inline-flex items-center justify-center md:justify-start gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 text-[11px] md:text-xs font-semibold px-2.5 py-1.5 md:px-3 md:py-2 rounded-lg transition-all shadow-sm">
-            <span>📥</span> Restore JSON
-          </label>
-          <input type="file" id="restoreJsonFileInput" accept=".json,application/json" class="hidden" />
-
-          <!-- ปุ่มอัปโหลดรูปภาพ Site Visit (AI) -->
-          <button id="openSiteVisitModalBtn" type="button" class="inline-flex items-center justify-center md:justify-start gap-1.5 bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-300 text-[11px] md:text-xs font-semibold px-2.5 py-1.5 md:px-3 md:py-2 rounded-lg transition-all shadow-sm">
-            <span>🤖</span> สแกนวิเคราะห์ด้วย AI
-          </button>
-
-          <!-- ปุ่ม Export PowerPoint (.pptx) -->
-          <button id="openPptxModalBtn" type="button" onclick="openPptxExportModal()" class="inline-flex items-center justify-center md:justify-start gap-1.5 bg-orange-50 hover:bg-orange-100 text-orange-800 border border-orange-300 text-[11px] md:text-xs font-semibold px-2.5 py-1.5 md:px-3 md:py-2 rounded-lg transition-all shadow-sm">
-            <span>📽️</span> Export PowerPoint
-          </button>
-
-          <!-- ปุ่มอัปโหลดราคาต่อหน่วย -->
-          <label for="priceFileInput" class="cursor-pointer inline-flex items-center justify-center md:justify-start gap-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 text-[11px] md:text-xs font-semibold px-2.5 py-1.5 md:px-3 md:py-2 rounded-lg transition-all shadow-sm">
-            <span>🏷️</span> อัปโหลดราคาต่อหน่วย
-          </label>
-          <input type="file" id="priceFileInput" accept=".csv" class="hidden" />
-
-          <!-- ปุ่มอัปโหลดไฟล์ Dealer -->
-          <label for="dealerFileInput" class="cursor-pointer inline-flex items-center justify-center md:justify-start gap-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 text-[11px] md:text-xs font-semibold px-2.5 py-1.5 md:px-3 md:py-2 rounded-lg transition-all shadow-sm">
-            <span>🏬</span> อัปโหลดไฟล์ Dealer CSV
-          </label>
-          <input type="file" id="dealerFileInput" accept=".csv" class="hidden" />
-
-          <!-- ปุ่มอัปโหลดไฟล์ยอดขายหลัก -->
-          <label for="salesFileInput" class="cursor-pointer inline-flex items-center justify-center md:justify-start gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] md:text-xs font-semibold px-2.5 py-1.5 md:px-3 md:py-2 rounded-lg transition-all shadow-sm">
-            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
-            <span>เลือกไฟล์ยอดขาย CSV</span>
-          </label>
-          <input type="file" id="salesFileInput" accept=".csv" class="hidden" />
         </div>
       </div>
     </div>
   </header>
 
-  <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
-    <!-- Upload Drop Zone Area -->
-    <div id="dropZone" class="border-2 border-dashed border-slate-300 hover:border-indigo-500 bg-white rounded-2xl p-8 text-center cursor-pointer transition-all shadow-sm">
-      <div class="max-w-md mx-auto space-y-3">
-        <div class="w-14 h-14 bg-indigo-50 text-indigo-600 rounded-full flex items-center justify-center mx-auto text-2xl shadow-inner">
+  <main class="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6 flex-1">
+    <!-- Upload Drop Zone Area (Clean Hero Card) -->
+    <div id="dropZone" class="border-2 border-dashed border-slate-300 hover:border-indigo-500 bg-white rounded-3xl p-10 sm:p-14 text-center cursor-pointer transition-all shadow-sm max-w-2xl mx-auto my-8">
+      <div class="space-y-4">
+        <div class="w-16 h-16 bg-indigo-50 text-indigo-600 rounded-2xl flex items-center justify-center mx-auto text-3xl shadow-inner">
           📁
         </div>
-        <div>
-          <p class="text-base font-semibold text-slate-700">ลากไฟล์ยอดขาย CSV มาวางที่นี่ หรือคลิกเพื่ออัปโหลด</p>
-          <p class="text-xs text-slate-400 mt-1">รองรับไฟล์ 04-11-69 ReviseOppReport (65) v4.csv และบันทึกข้อมูลเข้า IndexedDB อัตโนมัติ</p>
+        <div class="space-y-1.5">
+          <h2 class="text-lg font-bold text-slate-800">เริ่มต้นวิเคราะห์ข้อมูลยอดขาย</h2>
+          <p class="text-sm text-slate-500">ลากไฟล์ยอดขาย CSV มาวางที่นี่ หรือคลิกเพื่อเลือกไฟล์จากเครื่อง</p>
+          <p class="text-xs text-slate-400">รองรับ ReviseOppReport CSV และบันทึกข้อมูลลง IndexedDB อัตโนมัติ</p>
+        </div>
+        <div class="pt-2 flex flex-wrap justify-center gap-2 text-[11px] text-slate-500">
+          <span class="px-3 py-1 rounded-full bg-slate-100">1. Sales CSV (หลัก)</span>
+          <span class="px-3 py-1 rounded-full bg-slate-100">2. Dealer CSV (ยอดขายจริง)</span>
+          <span class="px-3 py-1 rounded-full bg-slate-100">3. Price CSV (ราคาต่อหน่วย)</span>
         </div>
       </div>
     </div>
 
     <!-- Missing Prices Alert Banner -->
-    <div id="missingPriceBanner" class="hidden bg-amber-50 border-l-4 border-amber-500 p-4 rounded-xl shadow-sm">
-      <div class="flex items-start">
-        <span class="text-xl mr-3">⚠️</span>
-        <div class="flex-1">
-          <h3 class="text-sm font-bold text-amber-800">พบสินค้าที่ยังไม่มีข้อมูลในตารางราคาต่อหน่วย (<span id="missingCount">0</span> รายการ)</h3>
-          <p class="text-xs text-amber-700 mt-1">ระบบใช้ราคาเฉพาะจากไฟล์ราคาต่อหน่วยที่อัปโหลดเท่านั้น หากเลือกแสดงเป็นบาท สินค้าเหล่านี้จะถูกคำนวณเป็น 0 บาท โปรดอัปโหลดไฟล์ราคาต่อหน่วย:</p>
+    <div id="missingPriceBanner" class="hidden bg-amber-50/90 border border-amber-200 p-4 rounded-2xl shadow-xs">
+      <div class="flex items-start gap-3">
+        <span class="text-lg shrink-0">⚠️</span>
+        <div class="flex-1 min-w-0">
+          <h3 class="text-xs font-bold text-amber-900">พบสินค้าที่ยังไม่มีข้อมูลในตารางราคาต่อหน่วย (<span id="missingCount">0</span> รายการ)</h3>
+          <p class="text-[11px] text-amber-700 mt-0.5">ระบบใช้ราคาเฉพาะจากไฟล์ราคาต่อหน่วยที่อัปโหลดเท่านั้น หากแสดงเป็นบาท สินค้าเหล่านี้จะถูกคำนวณเป็น 0 บาท</p>
           <div id="missingList" class="flex flex-wrap gap-1.5 mt-2"></div>
         </div>
       </div>
@@ -168,582 +232,611 @@
 
     <!-- Dashboard Content Section -->
     <div id="dashboardSection" class="hidden space-y-6">
-      <!-- KPI Summary Cards -->
-      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-        <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+
+      <!-- KPI Summary Cards (Clean Executive Strip) -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
+        <div class="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/80 shadow-xs hover:shadow-sm transition-shadow">
           <div class="flex items-center justify-between">
-            <span class="text-xs font-medium text-slate-400 uppercase tracking-wider" id="kpiLabelRopp">มูลค่าโอกาสรวม (บาท)</span>
-            <span class="text-blue-500 bg-blue-50 p-1.5 rounded-lg text-sm">🎯</span>
+            <span class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider" id="kpiLabelRopp">มูลค่าโอกาสรวม (บาท)</span>
+            <span class="w-8 h-8 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center text-sm">🎯</span>
           </div>
-          <div class="text-2xl font-bold text-slate-800 mt-2" id="kpiTotalRopp">0.00</div>
-          <p class="text-xs text-slate-400 mt-1" id="kpiSubRopp">Total Ropp</p>
+          <div class="text-xl sm:text-2xl font-bold text-slate-900 mt-2.5 tabular-nums" id="kpiTotalRopp">0.00</div>
+          <p class="text-[11px] text-slate-400 mt-1" id="kpiSubRopp">Total Ropp</p>
         </div>
 
-        <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+        <div class="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/80 shadow-xs hover:shadow-sm transition-shadow">
           <div class="flex items-center justify-between">
-            <span class="text-xs font-medium text-slate-400 uppercase tracking-wider" id="kpiLabelAct">ยอดขายจริงรวม (บาท)</span>
-            <span class="text-emerald-500 bg-emerald-50 p-1.5 rounded-lg text-sm">💰</span>
+            <span class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider" id="kpiLabelAct">ยอดขายจริงรวม (บาท)</span>
+            <span class="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center text-sm">💰</span>
           </div>
-          <div class="text-2xl font-bold text-emerald-600 mt-2" id="kpiTotalAct">0.00</div>
-          <p class="text-xs text-slate-400 mt-1" id="kpiSubAct">Total Act</p>
+          <div class="text-xl sm:text-2xl font-bold text-emerald-600 mt-2.5 tabular-nums" id="kpiTotalAct">0.00</div>
+          <p class="text-[11px] text-slate-400 mt-1" id="kpiSubAct">Total Act</p>
         </div>
 
-        <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+        <div class="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/80 shadow-xs hover:shadow-sm transition-shadow">
           <div class="flex items-center justify-between">
-            <span class="text-xs font-medium text-slate-400 uppercase tracking-wider">อัตราความสำเร็จ</span>
-            <span class="text-indigo-500 bg-indigo-50 p-1.5 rounded-lg text-sm">📈</span>
+            <span class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">อัตราความสำเร็จ</span>
+            <span class="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center text-sm">📈</span>
           </div>
-          <div class="text-2xl font-bold text-indigo-600 mt-2" id="kpiRealizeRate">0%</div>
-          <p class="text-xs text-slate-400 mt-1">สัดส่วนยอดขายจริงต่อโอกาส</p>
+          <div class="text-xl sm:text-2xl font-bold text-indigo-600 mt-2.5 tabular-nums" id="kpiRealizeRate">0%</div>
+          <p class="text-[11px] text-slate-400 mt-1">สัดส่วนยอดขายจริงต่อโอกาส</p>
         </div>
 
-        <!-- Card Cross-sell -->
-        <div onclick="openCrossSellModal()" class="bg-white p-5 rounded-xl border border-slate-200 hover:border-amber-400 transition-all cursor-pointer shadow-sm group">
+        <div onclick="openCrossSellModal()" class="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/80 hover:border-amber-400 shadow-xs hover:shadow-sm transition-all cursor-pointer group">
           <div class="flex items-center justify-between">
-            <span class="text-xs font-medium text-slate-400 uppercase tracking-wider group-hover:text-amber-700">โครงการ CROSS-SELL</span>
-            <span class="text-amber-500 bg-amber-50 p-1.5 rounded-lg text-sm group-hover:bg-amber-100">🔄</span>
+            <span class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider group-hover:text-amber-700">โครงการ CROSS-SELL</span>
+            <span class="w-8 h-8 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center text-sm group-hover:bg-amber-100">🔄</span>
           </div>
-          <div class="text-2xl font-bold text-slate-800 mt-2 group-hover:text-amber-600 flex items-center justify-between">
+          <div class="text-xl sm:text-2xl font-bold text-slate-900 mt-2.5 group-hover:text-amber-600 flex items-baseline justify-between tabular-nums">
             <span id="kpiCrossSellCount">0</span>
-            <span class="text-[11px] font-normal text-amber-600 underline">คลิกดูรายชื่อ</span>
+            <span class="text-[11px] font-medium text-amber-600 group-hover:underline">ดูรายชื่อ →</span>
           </div>
-          <p class="text-xs text-slate-400 mt-1">ซื้อจริงมากกว่า 1 กลุ่มสินค้า</p>
+          <p class="text-[11px] text-slate-400 mt-1">ซื้อจริงมากกว่า 1 กลุ่มสินค้า</p>
         </div>
 
-        <!-- Inactive Card -->
-        <div class="bg-white p-5 rounded-xl border border-rose-200 bg-gradient-to-br from-rose-50/50 to-white shadow-sm">
+        <div class="bg-white p-4 sm:p-5 rounded-2xl border border-rose-200/80 shadow-xs hover:shadow-sm transition-shadow">
           <div class="flex items-center justify-between">
-            <span class="text-xs font-bold text-rose-600 uppercase tracking-wider">Actual หาย > 2 เดือน</span>
-            <span class="text-rose-500 bg-rose-100 p-1.5 rounded-lg text-sm">⚠️</span>
+            <span class="text-[11px] font-semibold text-rose-600 uppercase tracking-wider">Actual หาย &gt; 2 เดือน</span>
+            <span class="w-8 h-8 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center text-sm">⚠️</span>
           </div>
-          <div class="text-2xl font-bold text-rose-600 mt-2" id="kpiInactiveCount">0 รายการ</div>
-          <p class="text-xs text-rose-500 font-medium mt-1" id="kpiInactiveRevenue">ในอดีต: 0.00</p>
+          <div class="text-xl sm:text-2xl font-bold text-rose-600 mt-2.5 tabular-nums" id="kpiInactiveCount">0 รายการ</div>
+          <p class="text-[11px] text-rose-500 font-medium mt-1" id="kpiInactiveRevenue">ในอดีต: 0.00</p>
         </div>
       </div>
 
-      <!-- SECTION 1: Site Photo & Weekly Site Visit Dashboard -->
-      <div id="weeklySiteVisitSection" class="bg-white rounded-xl border border-sky-200 shadow-sm overflow-hidden">
-        <div class="p-5 border-b border-sky-100 bg-sky-50/70 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-          <div>
-            <div class="flex items-center gap-2">
-              <span class="bg-sky-600 text-white text-xs px-2.5 py-0.5 rounded-md font-bold flex items-center gap-1">
-                <span>📸</span> รูปถ่าย & รายงานหน้างาน
-              </span>
-              <h2 class="text-lg font-bold text-sky-950 flex items-center gap-2">
-                <span>📋</span> บันทึกรูปภาพและความคืบหน้าหน้างาน (Site Visit)
-              </h2>
-            </div>
-            <p class="text-xs text-sky-700 mt-1">
-              แนบรูปภาพหน้างานบันทึกทันที (ย่อขนาด ≤ 100 KB อัตโนมัติ) หรือกดปุ่ม AI เพื่อสกัดข้อความอัตโนมัติ (กรองตามโครงการหลักด้านบนและเดือนที่เลือก)
-            </p>
-          </div>
-          
-          <div class="flex flex-wrap items-center gap-2">
-            <!-- ตัวกรองเดือนแบบเลือกได้หลายเดือน (Multi-Select Month Filter) -->
-            <div class="relative">
-              <button id="weeklySectionMonthDropdownBtn" type="button" class="inline-flex items-center gap-1.5 bg-white hover:bg-sky-50 text-sky-900 border border-sky-300 text-xs font-semibold px-3 py-1.5 rounded-lg shadow-sm transition-all">
-                <span>📅</span>
-                <span id="weeklySectionMonthDropdownLabel">เลือกเดือนทั้งหมด</span>
-                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
-              </button>
-              <div id="weeklySectionMonthDropdownMenu" class="hidden absolute left-0 sm:right-0 sm:left-auto mt-2 w-64 bg-white border border-slate-200 rounded-xl shadow-xl z-50 p-3 space-y-2">
-                <div class="flex justify-between items-center pb-2 border-b border-slate-100">
-                  <span class="text-xs font-bold text-slate-700">กรองเดือนรายงาน Weekly</span>
-                  <div class="flex gap-2">
-                    <button type="button" onclick="selectAllWeeklyMonths(true)" class="text-[11px] text-sky-600 hover:underline font-medium">เลือกทั้งหมด</button>
-                    <span class="text-slate-300">|</span>
-                    <button type="button" onclick="selectAllWeeklyMonths(false)" class="text-[11px] text-slate-500 hover:underline">ล้างค่า</button>
-                  </div>
-                </div>
-                <div id="weeklySectionMonthCheckboxList" class="max-h-52 overflow-y-auto custom-scrollbar space-y-1.5 text-xs text-slate-700"></div>
-              </div>
-            </div>
-
-            <!-- ปุ่มแนบรูปหน้างานโดยตรง (ไม่ต้องวิเคราะห์ AI) -->
-            <label for="weeklyDirectFileInput" class="cursor-pointer inline-flex items-center gap-1.5 bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold px-3 py-1.5 rounded-lg shadow-sm transition-all">
-              <span>📷</span> เพิ่มรูปหน้างาน (บันทึกทันที)
-            </label>
-            <input type="file" id="weeklyDirectFileInput" accept="image/*" multiple class="hidden" />
-
-            <button onclick="openSiteVisitModal()" class="inline-flex items-center gap-1.5 bg-purple-50 hover:bg-purple-100 text-purple-800 border border-purple-200 text-xs font-semibold px-3 py-1.5 rounded-lg shadow-sm transition-all">
-              <span>🤖</span> สแกนด้วย AI
-            </button>
-
-            <!-- ปุ่ม Export PowerPoint เลือกโครงการ & แยก Site Report หรือกราฟอื่นๆ -->
-            <button type="button" onclick="openPptxExportModal()" class="inline-flex items-center gap-1.5 bg-orange-600 hover:bg-orange-700 text-white text-xs font-semibold px-3 py-1.5 rounded-lg shadow-sm transition-all">
-              <span>📽️</span> Export PowerPoint
-            </button>
-
-            <!-- ปุ่ม Export Excel เลือกรายการงานอัปเดตประจำสัปดาห์ (3 คอลัมน์ + สรุปด้วย AI) -->
-            <button id="openWeeklySelectExportModalBtn" type="button" onclick="openWeeklySelectExportModal()" class="inline-flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold px-3 py-1.5 rounded-lg shadow-sm transition-all">
-              <span>📋</span> Export Weekly (เลือกงาน)
-            </button>
-
-            <!-- ปุ่ม Export Excel สำหรับรายงานหน้างานทั้งหมด -->
-            <button onclick="exportSiteVisitsToExcel()" class="inline-flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold px-3 py-1.5 rounded-lg shadow-sm transition-all">
-              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
-              Export Excel
-            </button>
-
-            <button onclick="copyWeeklySummaryText()" class="inline-flex items-center gap-1.5 bg-white hover:bg-sky-50 text-sky-800 border border-sky-300 text-xs font-semibold px-3 py-1.5 rounded-lg shadow-sm transition-all">
-              <svg class="w-3.5 h-3.5 text-sky-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3"/></svg>
-              คัดลอกสรุปส่ง LINE
-            </button>
-
-            <!-- ปุ่มบีบอัดย่อขนาดรูปภาพที่เคยอัปโหลดไปแล้ว (≤ 50 KB / ≤ 10 KB) -->
-            <button type="button" onclick="openCompressExistingPhotosModal()" class="inline-flex items-center gap-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 text-xs font-semibold px-3 py-1.5 rounded-lg shadow-sm transition-all">
-              <span>🗜️</span> ย่อขนาดรูปเดิม
-            </button>
-
-            <button onclick="clearSiteVisitData()" class="inline-flex items-center gap-1 bg-white hover:bg-rose-50 text-rose-600 border border-rose-200 text-xs font-semibold px-2.5 py-1.5 rounded-lg shadow-sm transition-all">
-              <span>🗑️</span> ล้างทั้งหมด
-            </button>
-          </div>
+      <!-- Workspace Navigation Tabs -->
+      <div id="dashboardTabBar" class="flex flex-wrap items-center justify-between gap-2 bg-slate-200/70 p-1.5 rounded-2xl">
+        <div class="flex flex-wrap items-center gap-1">
+          <button type="button" data-tab="overview" onclick="switchDashboardTab('overview')"
+                  class="dash-tab-btn active px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:text-slate-900 flex items-center gap-1.5">
+            <span>📊</span> <span>ภาพรวมโครงการ &amp; Inactive</span>
+          </button>
+          <button type="button" data-tab="dealer" onclick="switchDashboardTab('dealer')"
+                  class="dash-tab-btn px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:text-slate-900 flex items-center gap-1.5">
+            <span>🏬</span> <span>ผู้แทนจำหน่าย (Dealer)</span>
+          </button>
+          <button type="button" data-tab="forecast" onclick="switchDashboardTab('forecast')"
+                  class="dash-tab-btn px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:text-slate-900 flex items-center gap-1.5">
+            <span>🔮</span> <span>คาดการณ์ยอดขาย (Forecast)</span>
+          </button>
+          <button type="button" data-tab="sitevisit" onclick="switchDashboardTab('sitevisit')"
+                  class="dash-tab-btn px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:text-slate-900 flex items-center gap-1.5">
+            <span>📸</span> <span>หน้างาน (Site Visit)</span>
+          </button>
         </div>
-
-        <div id="weeklySummaryContainer" class="p-5 space-y-4">
-          <!-- กล่อง Drag & Drop ขนาดกะทัดรัดสำหรับแนบรูปใน Section นี้โดยตรง (บันทึกทันที ไม่ผ่าน AI) -->
-          <div id="weeklyInlineDropZone" class="border border-dashed border-sky-300 hover:border-sky-500 bg-sky-50/40 rounded-xl p-4 text-center cursor-pointer transition-all">
-            <div class="flex items-center justify-center gap-2 text-sky-800 font-semibold text-xs">
-              <span class="text-lg">🖼️</span>
-              <span>ลากรูปถ่ายหน้างานมาวางตรงนี้ หรือคลิกเพื่อเพิ่มรูปภาพเข้าโครงการ (บันทึกทันที ย่อขนาด ≤ 100 KB อัตโนมัติ)</span>
-            </div>
-            <p class="text-[11px] text-slate-400 mt-0.5">ระบบจะบีบอัดขนาดภาพไม่เกิน 100 KB ต่อรูปและจัดเก็บลง IndexedDB ประจำโครงการที่เลือกด้านบนทันที</p>
-          </div>
-
-          <!-- แสดงเมื่อยังไม่มีข้อมูลรูปภาพ -->
-          <div id="weeklyEmptyState" class="text-center py-8">
-            <span class="text-4xl">📸</span>
-            <p class="text-sm font-semibold text-slate-700 mt-2">ยังไม่มีรูปภาพหรือประวัติการเข้าเยี่ยมหน้างานในระบบ</p>
-            <p class="text-xs text-slate-400 mt-1">คลิกปุ่ม "เพิ่มรูปหน้างาน (บันทึกทันที)" ด้านบนเพื่อเริ่มอัปโหลดรูปภาพไซต์งาน</p>
-          </div>
-
-          <!-- แสดงการ์ดสรุปย่อรายโครงการ พร้อมรูปขนาดใหญ่ชัดเจน และปุ่มลบแยกกล่อง -->
-          <div id="weeklyCardsGrid" class="hidden grid grid-cols-1 md:grid-cols-2 gap-5"></div>
-        </div>
+        <button type="button" data-tab="all" onclick="switchDashboardTab('all')"
+                class="dash-tab-btn px-3 py-1.5 rounded-xl text-[11px] font-semibold text-slate-500 hover:text-slate-800 flex items-center gap-1">
+          <span>📑</span> <span>แสดงทุกส่วน</span>
+        </button>
       </div>
 
-      <!-- SECTION 2: รายงานยอดขายจริงเชื่อมโยงผ่านผู้แทนจำหน่าย (Dealer) -->
-      <div id="dealerSection" class="bg-white rounded-xl border border-emerald-200 shadow-sm overflow-hidden">
-        <div class="p-5 border-b border-emerald-100 bg-emerald-50/70 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-          <div>
-            <div class="flex items-center gap-2">
-              <span class="bg-emerald-600 text-white text-xs px-2.5 py-0.5 rounded-md font-bold">Dealer Matched Only</span>
-              <h2 class="text-lg font-bold text-emerald-950 flex items-center gap-2">
-                <span>🏬</span> รายงานยอดขายจริงเชื่อมโยงผ่านผู้แทนจำหน่าย (Dealer)
-              </h2>
-            </div>
-            <p class="text-xs text-emerald-700 mt-1">
-              แสดงเฉพาะโครงการที่รหัสตรงกับไฟล์ยอดขาย (<span id="dealerMatchSummary">รอการอัปโหลดไฟล์ Dealer</span>)
-            </p>
-          </div>
-          <div class="flex flex-wrap items-center gap-2">
-            <select id="dealerYearFilter" class="text-xs px-2.5 py-1.5 border border-emerald-300 rounded-lg bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-400 shadow-sm">
-              <option value="all">ปีทั้งหมด</option>
-            </select>
-            <select id="dealerMonthFilter" class="text-xs px-2.5 py-1.5 border border-emerald-300 rounded-lg bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-400 shadow-sm">
-              <option value="all">เดือนทั้งหมด</option>
-            </select>
-            <input type="text" id="dealerSearchInput" placeholder="ค้นหา Dealer, รหัส หรือชื่อ..."
-                   class="text-xs px-3 py-1.5 border border-emerald-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-400 bg-white shadow-sm w-36 sm:w-44">
-            <button onclick="exportDealerToExcel()" class="inline-flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold px-3 py-1.5 rounded-lg shadow-sm transition-all">
-              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
-              Export Excel
-            </button>
-          </div>
-        </div>
-        <div class="p-4 grid grid-cols-1 sm:grid-cols-3 gap-3 bg-emerald-50/30 border-b border-emerald-100 text-xs">
-          <div class="bg-white p-3 rounded-lg border border-emerald-100 shadow-sm flex justify-between items-center">
-            <span class="text-slate-500 font-medium">รายการที่จับคู่ตรงกัน (Matched):</span>
-            <span class="text-sm font-bold text-emerald-700 font-mono" id="dealerMatchedCount">0 รายการ</span>
-          </div>
-          <div class="bg-white p-3 rounded-lg border border-emerald-100 shadow-sm flex justify-between items-center">
-            <span class="text-slate-500 font-medium">ปริมาณขายจริงรวม (Actual):</span>
-            <span class="text-sm font-bold text-slate-800 font-mono" id="dealerTotalActualQty">0.00</span>
-          </div>
-          <div class="bg-white p-3 rounded-lg border border-emerald-100 shadow-sm flex justify-between items-center">
-            <span class="text-slate-500 font-medium">ยอดขายสุทธิรวม (NetAmount):</span>
-            <span class="text-sm font-bold text-emerald-600 font-mono" id="dealerTotalNetAmount">0.00 บาท</span>
-          </div>
-        </div>
-        <div class="overflow-x-auto custom-scrollbar max-h-80 relative">
-          <table class="w-full text-left text-xs border-collapse">
-            <thead class="bg-emerald-100/70 text-slate-700 font-semibold sticky top-0 z-10 border-b border-emerald-200 select-none shadow-sm">
-              <tr>
-                <th class="py-2.5 px-3">ผู้แทนจำหน่าย (Dealer)</th>
-                <th class="py-2.5 px-3">รหัสโครงการ (BP_PROJECT_SITE)</th>
-                <th class="py-2.5 px-3">ชื่อโครงการ</th>
-                <th class="py-2.5 px-3">กลุ่มสินค้า</th>
-                <th class="py-2.5 px-2 text-center">เดือน/ปี</th>
-                <th class="py-2.5 px-3 text-right">ปริมาณขาย (Actual)</th>
-                <th class="py-2.5 px-3 text-center">หน่วย (Actual_RUNIT)</th>
-                <th class="py-2.5 px-3 text-right">ยอดสุทธิ (NetAmount บาท)</th>
-              </tr>
-            </thead>
-            <tbody id="dealerTableBody" class="divide-y divide-emerald-50 text-slate-700 bg-white">
-              <tr>
-                <td colspan="8" class="py-8 text-center text-slate-400">ยังไม่มีข้อมูลยอดขาย Dealer หรือยังไม่ได้อัปโหลดไฟล์</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      <!-- SECTION 3: กราฟเปรียบเทียบ Ropp vs Dealer Actual -->
-      <div class="bg-white rounded-xl border border-emerald-200 shadow-sm p-5 space-y-5">
-        <div class="flex flex-col md:flex-row justify-between items-start md:items-center gap-3 border-b border-emerald-100 pb-3">
-          <div>
-            <h2 class="text-lg font-bold text-emerald-950 flex items-center gap-2">
-              <span>📊</span> เปรียบเทียบ Ropp (ยอดขาย) vs Dealer Actual (ผู้แทนจำหน่าย)
-            </h2>
-            <p class="text-xs text-emerald-700 mt-0.5" id="dealerCompSubtitle">
-              จับคู่รหัสโครงการและกลุ่มสินค้า เปรียบเทียบโอกาส (Ropp) กับยอดขายจริงผ่านผู้แทนจำหน่าย (Dealer Actual) — เชื่อมโยงช่วงเวลาหลักด้านบน
-            </p>
-          </div>
-          <div class="flex flex-wrap items-center gap-2">
-            <!-- ตัวกรองช่วงเดือนสำหรับ Ropp vs Dealer Actual (เชื่อมโยง 2 ทางกับช่วงเวลาหลักด้านบน) -->
-            <div class="flex items-center gap-1.5 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-lg text-xs shadow-sm">
-              <span class="text-emerald-900 font-semibold">📅 ช่วงเดือน:</span>
-              <select id="dealerCompStartMonthSelect" class="bg-white text-emerald-800 font-medium px-1.5 py-0.5 rounded border border-emerald-300 focus:outline-none"></select>
-              <span class="text-emerald-700 font-medium">ถึง</span>
-              <select id="dealerCompEndMonthSelect" class="bg-white text-emerald-800 font-medium px-1.5 py-0.5 rounded border border-emerald-300 focus:outline-none"></select>
-            </div>
-
-            <!-- Filter กลุ่มสินค้า -->
-            <div class="relative">
-              <button id="dealerCompProductDropdownBtn" type="button" class="inline-flex items-center gap-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 px-3 py-1.5 rounded-lg text-xs font-semibold shadow-sm transition-all">
-                <span>🏷️</span>
-                <span id="dealerCompProductDropdownLabel">เลือกกลุ่มสินค้าทั้งหมด</span>
-                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
-              </button>
-              <div id="dealerCompProductDropdownMenu" class="hidden absolute right-0 mt-2 w-72 bg-white border border-slate-200 rounded-xl shadow-xl z-50 p-3 space-y-2">
-                <div class="flex justify-between items-center pb-2 border-b border-slate-100">
-                  <span class="text-xs font-bold text-slate-700">กรองกลุ่มสินค้า (Dealer vs Ropp)</span>
-                  <div class="flex gap-2">
-                    <button type="button" onclick="selectAllDealerCompProducts(true)" class="text-[11px] text-emerald-600 hover:underline">เลือกทั้งหมด</button>
-                    <span class="text-slate-300">|</span>
-                    <button type="button" onclick="selectAllDealerCompProducts(false)" class="text-[11px] text-slate-500 hover:underline">ล้างค่า</button>
-                  </div>
-                </div>
-                <div id="dealerCompProductCheckboxList" class="max-h-56 overflow-y-auto custom-scrollbar space-y-1.5 text-xs text-slate-700"></div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- กราฟแท่งรายเดือน: Ropp vs Dealer Actual แต่ละเดือน -->
-        <div class="flex flex-col bg-slate-50/50 p-4 rounded-xl border border-slate-100">
-          <div class="mb-3">
-            <h3 class="text-sm font-bold text-slate-800 flex items-center gap-1.5" id="chartDealerCompMonthlyTitle">
-              <span>📈</span> Ropp vs Dealer Actual แต่ละเดือน (Monthly Trend)
-            </h3>
-            <p class="text-[11px] text-slate-400">เปรียบเทียบยอดโอกาส (Ropp) กับยอดขายจริงผ่าน Dealer (Actual) แยกรายเดือนตามช่วงเวลาที่เลือก</p>
-          </div>
-          <div class="relative min-h-[300px]">
-            <canvas id="dealerCompMonthlyChart"></canvas>
-          </div>
-        </div>
-
-        <!-- 2 กราฟด้านล่าง: รายโครงการ (Top 10) & รายกลุ่มสินค้า -->
-        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 pt-1">
-          <div class="flex flex-col bg-slate-50/50 p-4 rounded-xl border border-slate-100">
-            <div class="mb-3">
-              <h3 class="text-sm font-bold text-slate-800 flex items-center gap-1.5" id="chartDealerCompProjectTitle">
-                <span>🏗️</span> Ropp vs Dealer Actual ใน Top โครงการ
-              </h3>
-              <p class="text-[11px] text-slate-400">เปรียบเทียบยอดโอกาส (Ropp) กับยอดขายจริงผ่าน Dealer ของแต่ละโครงการ</p>
-            </div>
-            <div class="relative flex-1 min-h-[320px]">
-              <canvas id="dealerCompProjectChart"></canvas>
-            </div>
-          </div>
-
-          <div class="flex flex-col bg-slate-50/50 p-4 rounded-xl border border-slate-100">
-            <div class="mb-3">
-              <h3 class="text-sm font-bold text-slate-800 flex items-center gap-1.5" id="chartDealerCompProductTitle">
-                <span>📦</span> Ropp vs Dealer Actual รายกลุ่มสินค้า (Top Products)
-              </h3>
-              <p class="text-[11px] text-slate-400">เปรียบเทียบยอดโอกาส (Ropp) กับยอดขายจริงผ่าน Dealer ของแต่ละกลุ่มสินค้า</p>
-            </div>
-            <div class="relative flex-1 min-h-[320px]">
-              <canvas id="dealerCompProductChart"></canvas>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- SECTION 4: Forecast Dashboard & Charts -->
-      <div class="bg-white rounded-xl border border-indigo-200 shadow-sm p-5 space-y-5">
-        <div class="flex flex-col md:flex-row justify-between items-start md:items-center gap-3 border-b border-indigo-100 pb-3">
-          <div>
-            <h2 class="text-lg font-bold text-indigo-900 flex items-center gap-2">
-              <span>🔮</span> คาดการณ์ยอดขายล่วงหน้า (Sales Forecast)
-            </h2>
-            <p class="text-xs text-indigo-600 mt-0.5" id="forecastSubtitle">
-              คำนวณจากแผนโอกาสขายล่วงหน้า (Ropp)
-            </p>
-          </div>
-          <div class="flex flex-wrap items-center gap-2">
-            <!-- Filter ย่อย: เฉพาะสินค้าที่เคยเกิด Actual ในไฟล์ Dealer (สามารถกดเพิ่มสินค้าอื่นเองต่อได้) -->
-            <label class="inline-flex items-center gap-1.5 bg-emerald-50 hover:bg-emerald-100/80 text-emerald-900 border border-emerald-200 px-3 py-1.5 rounded-lg text-xs font-semibold shadow-sm cursor-pointer transition-all select-none">
-              <input type="checkbox" id="forecastOnlyDealerActualCheckbox" class="rounded text-emerald-600 focus:ring-emerald-500 w-3.5 h-3.5 cursor-pointer">
-              <span>✅ เฉพาะสินค้าที่เคยเกิด Actual (Dealer)</span>
-              <span id="forecastDealerActualCountBadge" class="bg-emerald-600 text-white text-[10px] font-bold px-1.5 py-0.2 rounded-full">0</span>
-            </label>
-
-            <!-- Filter ย่อย: หน่วยแสดงผลเฉพาะกราฟ Sales Forecast -->
-            <div class="inline-flex items-center gap-1.5 bg-indigo-50 border border-indigo-200 px-3 py-1.5 rounded-lg text-xs font-semibold shadow-sm">
-              <span class="text-indigo-900">📊 หน่วยกราฟ Forecast:</span>
-              <select id="forecastUnitDisplayModeSelect" class="bg-white text-indigo-700 font-bold px-2 py-0.5 rounded border border-indigo-300 focus:outline-none cursor-pointer">
-                <option value="baht">มูลค่า (บาท)</option>
-                <option value="unit">ปริมาณ (หน่วยสินค้า)</option>
-              </select>
-            </div>
-
-            <!-- Multi-select Filter กลุ่มสินค้า -->
-            <div class="relative">
-              <button id="forecastProductDropdownBtn" type="button" class="inline-flex items-center gap-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 px-3 py-1.5 rounded-lg text-xs font-semibold shadow-sm transition-all">
-                <span>🏷️</span>
-                <span id="forecastProductDropdownLabel">เลือกกลุ่มสินค้าทั้งหมด</span>
-                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
-              </button>
-              <div id="forecastProductDropdownMenu" class="hidden absolute right-0 mt-2 w-80 bg-white border border-slate-200 rounded-xl shadow-xl z-50 p-3 space-y-2">
-                <div class="flex justify-between items-center pb-2 border-b border-slate-100">
-                  <span class="text-xs font-bold text-slate-700">กรอง / เพิ่มกลุ่มสินค้าเอง</span>
-                  <div class="flex gap-2">
-                    <button type="button" onclick="selectAllForecastProducts(true)" class="text-[11px] text-indigo-600 hover:underline">เลือกทั้งหมด</button>
-                    <span class="text-slate-300">|</span>
-                    <button type="button" onclick="selectAllForecastProducts(false)" class="text-[11px] text-slate-500 hover:underline">ล้างค่า</button>
-                  </div>
-                </div>
-                <p id="forecastDropdownHintText" class="text-[10px] text-slate-500 bg-slate-50 px-2 py-1 rounded border border-slate-100">
-                  สามารถติ๊กเพิ่มหรือลดกลุ่มสินค้าที่ต้องการแสดงในกราฟและตารางได้อิสระ
-                </p>
-                <div id="forecastProductCheckboxList" class="max-h-56 overflow-y-auto custom-scrollbar space-y-1.5 text-xs text-slate-700"></div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 pt-1">
-          <!-- Forecast Chart 1: รายกลุ่มสินค้า -->
-          <div class="flex flex-col bg-slate-50/50 p-4 rounded-xl border border-slate-100">
-            <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 mb-3">
-              <div>
-                <h3 class="text-sm font-bold text-slate-800 flex items-center gap-1.5">
-                  <span>📦</span> Forecast รายกลุ่มสินค้า (Col E)
-                </h3>
-                <p class="text-[11px] text-slate-400">เปรียบเทียบความต้องการรายสินค้าตามช่วงเดือน (สูงสุด 4 เดือน)</p>
-              </div>
-              <div class="flex items-center gap-1 bg-white border border-slate-200 px-2 py-1 rounded-lg text-xs shadow-sm">
-                <span class="text-slate-500">ตั้งแต่:</span>
-                <select id="forecastStartSelect" class="bg-white text-slate-700 font-medium focus:outline-none"></select>
-                <span class="text-slate-500 ml-1">ถึง:</span>
-                <select id="forecastEndSelect" class="bg-white text-slate-700 font-medium focus:outline-none"></select>
-              </div>
-            </div>
-            <div class="relative flex-1 min-h-[320px]">
-              <canvas id="forecastProductChart"></canvas>
-            </div>
-          </div>
-
-          <!-- Forecast Chart 2: รายโครงการ -->
-          <div class="flex flex-col bg-slate-50/50 p-4 rounded-xl border border-slate-100">
-            <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 mb-3">
-              <div>
-                <h3 class="text-sm font-bold text-slate-800 flex items-center gap-1.5">
-                  <span>🏗️</span> Forecast รายโครงการ
-                </h3>
-                <p class="text-[11px] text-slate-400">Stacked Bar แยกกลุ่มสินค้า แสดงเฉพาะ 1 เดือนที่เลือก</p>
-              </div>
-              <div class="flex items-center gap-1.5 bg-white border border-slate-200 px-2.5 py-1 rounded-lg text-xs shadow-sm">
-                <span class="text-slate-500 font-medium">เดือนที่ดู:</span>
-                <select id="forecastProjectSingleMonthSelect" class="bg-white text-indigo-700 font-bold focus:outline-none"></select>
-              </div>
-            </div>
-            <div class="relative flex-1 min-h-[320px]">
-              <canvas id="forecastProjectChart"></canvas>
-            </div>
-          </div>
-        </div>
-
-        <!-- Matrix Forecast Table -->
-        <div class="border border-slate-200 rounded-xl overflow-hidden bg-white shadow-sm mt-4">
-          <div class="p-4 border-b border-slate-200 bg-indigo-50/40 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+      <!-- TAB PANEL: OVERVIEW (Main Analysis + Inactive Monitor) -->
+      <div id="tabPanel-overview" class="tab-panel space-y-6">
+        <!-- Main Analysis Table -->
+        <div class="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+          <div class="p-5 border-b border-slate-100 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
             <div>
-              <h3 class="text-sm font-bold text-indigo-950 flex items-center gap-1.5">
-                <span>📑</span> ตาราง Matrix คาดการณ์ยอดขาย (โครงการ x กลุ่มสินค้า)
-              </h3>
-              <p class="text-xs text-indigo-700 mt-0.5">
-                แกนตั้งคือรายชื่อโครงการ และแกนนอนคือกลุ่มสินค้า (Column E) — ปรับหน่วยแสดงผลแยกจากกราฟได้อิสระ
+              <h2 class="text-base font-bold text-slate-900">วิเคราะห์สินค้าที่ซื้อจริงและโอกาส Cross-sell รายโครงการ</h2>
+              <p class="text-xs text-slate-400 mt-0.5">
+                คลิกที่ <span class="text-indigo-600 font-semibold">ชื่อโครงการ</span> เพื่อดูรายละเอียดสินค้า หรือคลิกหัวตารางเพื่อจัดเรียง
               </p>
             </div>
-            <div class="flex flex-wrap items-center gap-2">
-              <!-- ตัวเลือกหน่วยแสดงผลแยกอิสระเฉพาะตาราง Matrix -->
-              <div class="inline-flex items-center gap-1.5 bg-white border border-indigo-200 px-2.5 py-1.5 rounded-lg text-xs font-semibold shadow-sm">
-                <span class="text-indigo-900">📊 หน่วยตาราง:</span>
-                <select id="matrixUnitDisplayModeSelect" class="bg-indigo-50 text-indigo-700 font-bold px-2 py-0.5 rounded border border-indigo-300 focus:outline-none cursor-pointer">
-                  <option value="baht">มูลค่า (บาท)</option>
-                  <option value="unit">ปริมาณ (หน่วยสินค้า)</option>
-                </select>
-              </div>
-
-              <div class="flex items-center gap-1.5 bg-white border border-indigo-200 px-3 py-1.5 rounded-lg text-xs shadow-sm">
-                <span class="text-slate-600 font-medium">เลือกเดือน:</span>
-                <select id="matrixMonthSelect" class="bg-white text-indigo-700 font-bold focus:outline-none"></select>
-              </div>
-              <input type="text" id="matrixSearchInput" placeholder="ค้นหาโครงการ..."
-                     class="text-xs px-3 py-1.5 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-indigo-500 bg-white shadow-sm w-40 sm:w-48">
-              <button onclick="exportForecastMatrixToExcel()" class="inline-flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold px-3 py-1.5 rounded-lg shadow-sm transition-all">
+            <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+              <input type="text" id="projectSearchInput" placeholder="ค้นหาชื่อโครงการ หรือ รหัส..."
+                     class="text-xs px-3.5 py-2 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 flex-1 sm:w-56">
+              <button onclick="exportProjectsToExcel()" class="inline-flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold px-3.5 py-2 rounded-xl shadow-xs transition-all">
                 <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
                 Export Excel
               </button>
             </div>
           </div>
-          <div class="overflow-x-auto custom-scrollbar max-h-96 relative">
-            <table class="w-full text-left text-xs border-collapse" id="forecastMatrixTable">
-              <thead class="bg-slate-100 text-slate-700 font-semibold sticky top-0 z-10 border-b border-slate-200 shadow-sm" id="matrixTableHead"></thead>
-              <tbody id="matrixTableBody" class="divide-y divide-slate-100 text-slate-700 bg-white"></tbody>
+          <div class="overflow-x-auto custom-scrollbar max-h-[520px]">
+            <table class="w-full text-left text-sm border-collapse">
+              <thead class="bg-slate-50 text-slate-600 text-xs font-semibold sticky top-0 z-10 border-b border-slate-200 select-none">
+                <tr>
+                  <th class="py-3 px-4 cursor-pointer hover:bg-slate-100 transition-colors" onclick="sortTable('name')">
+                    ชื่อโครงการ / รหัส <span id="sort-name" class="text-slate-400 font-normal">⇅</span>
+                  </th>
+                  <th class="py-3 px-4">สินค้าที่เกิด Actual แล้ว (Col E)</th>
+                  <th class="py-3 px-4" id="thTopOpp">สินค้าที่มี Opp สูงสุด 3 อันดับ</th>
+                  <th class="py-3 px-4 text-right cursor-pointer hover:bg-slate-100 transition-colors" onclick="sortTable('ropp')" id="thRopp">
+                    ยอดโอกาส <span id="sort-ropp" class="text-slate-400 font-normal">⇅</span>
+                  </th>
+                  <th class="py-3 px-4 text-right cursor-pointer hover:bg-slate-100 transition-colors" onclick="sortTable('act')" id="thAct">
+                    ยอดจริง <span id="sort-act" class="text-slate-400 font-normal">⇅</span>
+                  </th>
+                  <th class="py-3 px-4 text-right cursor-pointer hover:bg-slate-100 transition-colors" onclick="sortTable('rate')">
+                    % Realized <span id="sort-rate" class="text-slate-400 font-normal">⇅</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody id="projectTableBody" class="divide-y divide-slate-100 text-slate-700 text-xs bg-white"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Inactive Actual Monitor Table -->
+        <div class="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+          <div class="p-5 border-b border-slate-100 flex flex-col md:flex-row justify-between items-start md:items-center gap-3">
+            <div class="flex items-start gap-2.5">
+              <span class="w-8 h-8 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center text-sm shrink-0 mt-0.5">🚨</span>
+              <div>
+                <h2 class="text-base font-bold text-slate-900">ตรวจสอบโครงการที่ยอด Actual หายไปเกิน 2 เดือน</h2>
+                <p class="text-xs text-slate-400 mt-0.5">แสดงเฉพาะสินค้าที่เคยซื้อจริงในอดีต แต่ไม่มียอดสั่งซื้อติดต่อกันเกิน 2 เดือนจนถึงปัจจุบัน</p>
+              </div>
+            </div>
+            <div class="flex flex-wrap items-center gap-2 w-full md:w-auto">
+              <input type="text" id="inactiveSearchInput" placeholder="ค้นหาโครงการ หรือ สินค้า..."
+                     class="text-xs px-3 py-2 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-rose-400/30 focus:border-rose-400 bg-white flex-1 sm:w-52">
+              <select id="inactiveMonthFilter" class="text-xs px-3 py-2 border border-slate-200 rounded-xl bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-rose-400/30">
+                <option value="all">ระยะเวลาทั้งหมด (≥ 2 เดือน)</option>
+                <option value="2">หายไป 2 เดือนพอดี</option>
+                <option value="3+">หายไป 3 เดือนขึ้นไป (วิกฤต)</option>
+              </select>
+              <button onclick="exportInactiveToExcel()" class="inline-flex items-center gap-1.5 bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold px-3.5 py-2 rounded-xl shadow-xs transition-all">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+                Export Excel
+              </button>
+            </div>
+          </div>
+          <div class="overflow-x-auto custom-scrollbar max-h-80 relative">
+            <table class="w-full text-left text-sm border-collapse">
+              <thead class="bg-slate-50 text-slate-600 text-xs font-semibold sticky top-0 z-10 border-b border-slate-200 select-none">
+                <tr>
+                  <th class="py-3 px-4 cursor-pointer hover:bg-slate-100 transition-colors" onclick="sortInactive('projectName')">
+                    ชื่อโครงการ / รหัส <span id="sort-inactive-projectName" class="text-slate-400 font-normal">⇅</span>
+                  </th>
+                  <th class="py-3 px-4 cursor-pointer hover:bg-slate-100 transition-colors" onclick="sortInactive('productGroup')">
+                    กลุ่มสินค้าที่ยอดดรอป (Col E) <span id="sort-inactive-productGroup" class="text-slate-400 font-normal">⇅</span>
+                  </th>
+                  <th class="py-3 px-4 text-center cursor-pointer hover:bg-slate-100 transition-colors" onclick="sortInactive('lastMonthYear')">
+                    เดือน/ปี ที่ซื้อล่าสุด <span id="sort-inactive-lastMonthYear" class="text-slate-400 font-normal">⇅</span>
+                  </th>
+                  <th class="py-3 px-4 text-right cursor-pointer hover:bg-slate-100 transition-colors" onclick="sortInactive('lastActVal')" id="inactiveLastActHead">
+                    ยอดซื้อล่าสุด <span id="sort-inactive-lastActVal" class="text-slate-400 font-normal">⇅</span>
+                  </th>
+                  <th class="py-3 px-4 text-right cursor-pointer hover:bg-slate-100 transition-colors" onclick="sortInactive('avgPastAct')" id="inactiveAvgPastHead">
+                    ยอดเฉลี่ยในอดีต <span id="sort-inactive-avgPastAct" class="text-slate-400 font-normal">⇅</span>
+                  </th>
+                  <th class="py-3 px-4 text-center cursor-pointer hover:bg-slate-100 transition-colors" onclick="sortInactive('inactiveMonths')">
+                    ขาดการซื้อไป <span id="sort-inactive-inactiveMonths" class="text-slate-400 font-normal">▼</span>
+                  </th>
+                  <th class="py-3 px-4 text-center">ระดับความเสี่ยง</th>
+                </tr>
+              </thead>
+              <tbody id="inactiveTableBody" class="divide-y divide-slate-100 text-slate-700 text-xs bg-white"></tbody>
             </table>
           </div>
         </div>
       </div>
 
-      <!-- SECTION 5: Inactive Actual Monitor Table -->
-      <div class="bg-white rounded-xl border border-rose-200 shadow-sm overflow-hidden">
-        <div class="p-5 border-b border-rose-100 bg-rose-50 flex flex-col md:flex-row justify-between items-start md:items-center gap-3">
-          <div>
-            <h2 class="text-lg font-bold text-rose-900 flex items-center gap-2">
-              <span>🚨</span> ตรวจสอบโครงการที่ยอด Actual หายไปเกิน 2 เดือน (เทียบกับปัจจุบัน)
-            </h2>
-            <p class="text-xs text-rose-700 mt-0.5">
-              แสดงเฉพาะสินค้าที่เคยซื้อจริงในอดีต แต่ไม่มียอดสั่งซื้อติดต่อกันเกิน 2 เดือนจนถึงปัจจุบัน
-            </p>
+      <!-- TAB PANEL: DEALER (Charts + Matched Table) -->
+      <div id="tabPanel-dealer" class="tab-panel hidden space-y-6">
+        <!-- Ropp vs Dealer Actual Charts -->
+        <div class="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5 space-y-5">
+          <div class="flex flex-col md:flex-row justify-between items-start md:items-center gap-3 border-b border-slate-100 pb-4">
+            <div class="flex items-start gap-2.5">
+              <span class="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center text-sm shrink-0 mt-0.5">📊</span>
+              <div>
+                <h2 class="text-base font-bold text-slate-900">เปรียบเทียบ Ropp (โอกาส) vs Dealer Actual (ยอดขายจริง)</h2>
+                <p class="text-xs text-slate-400 mt-0.5" id="dealerCompSubtitle">
+                  จับคู่รหัสโครงการและกลุ่มสินค้า เชื่อมโยงช่วงเวลาหลักด้านบนแบบ 2 ทาง
+                </p>
+              </div>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <div class="flex items-center gap-1.5 bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-xl text-xs">
+                <span class="text-slate-500 font-medium">ช่วงเดือน:</span>
+                <select id="dealerCompStartMonthSelect" class="bg-transparent text-slate-800 font-semibold focus:outline-none cursor-pointer"></select>
+                <span class="text-slate-400">–</span>
+                <select id="dealerCompEndMonthSelect" class="bg-transparent text-slate-800 font-semibold focus:outline-none cursor-pointer"></select>
+              </div>
+
+              <div class="relative">
+                <button id="dealerCompProductDropdownBtn" type="button" class="inline-flex items-center gap-2 bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all">
+                  <span>🏷️</span>
+                  <span id="dealerCompProductDropdownLabel">เลือกกลุ่มสินค้าทั้งหมด</span>
+                  <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+                </button>
+                <div id="dealerCompProductDropdownMenu" class="dropdown-panel hidden absolute right-0 mt-2 w-72 bg-white border border-slate-200 rounded-2xl shadow-xl z-50 p-3 space-y-2">
+                  <div class="flex justify-between items-center pb-2 border-b border-slate-100">
+                    <span class="text-xs font-bold text-slate-700">กรองกลุ่มสินค้า (Dealer vs Ropp)</span>
+                    <div class="flex gap-2">
+                      <button type="button" onclick="selectAllDealerCompProducts(true)" class="text-[11px] text-emerald-600 hover:underline">เลือกทั้งหมด</button>
+                      <span class="text-slate-300">|</span>
+                      <button type="button" onclick="selectAllDealerCompProducts(false)" class="text-[11px] text-slate-500 hover:underline">ล้างค่า</button>
+                    </div>
+                  </div>
+                  <div id="dealerCompProductCheckboxList" class="max-h-56 overflow-y-auto custom-scrollbar space-y-1.5 text-xs text-slate-700"></div>
+                </div>
+              </div>
+            </div>
           </div>
-          <div class="flex flex-wrap items-center gap-2">
-            <input type="text" id="inactiveSearchInput" placeholder="ค้นหาโครงการ หรือ สินค้า..."
-                   class="text-xs px-3 py-1.5 border border-rose-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-rose-400 bg-white shadow-sm w-44 sm:w-56">
-            <select id="inactiveMonthFilter" class="text-xs px-2.5 py-1.5 border border-rose-200 rounded-lg bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-rose-400">
-              <option value="all">ระยะเวลาทั้งหมด (≥ 2 เดือน)</option>
-              <option value="2">หายไป 2 เดือนพอดี</option>
-              <option value="3+">หายไป 3 เดือนขึ้นไป (วิกฤต)</option>
-            </select>
-            <button onclick="exportInactiveToExcel()" class="inline-flex items-center gap-1.5 bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold px-3 py-1.5 rounded-lg shadow-sm transition-all">
-              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
-              Export Excel
-            </button>
+
+          <!-- Chart 1: Monthly Trend -->
+          <div class="bg-slate-50/60 p-4 rounded-2xl border border-slate-100">
+            <div class="mb-3">
+              <h3 class="text-sm font-bold text-slate-800 flex items-center gap-1.5" id="chartDealerCompMonthlyTitle">
+                <span>📈</span> Ropp vs Dealer Actual แต่ละเดือน (Monthly Trend)
+              </h3>
+              <p class="text-[11px] text-slate-400">เปรียบเทียบยอดโอกาสกับยอดขายจริงผ่าน Dealer แยกรายเดือน</p>
+            </div>
+            <div class="relative min-h-[280px]">
+              <canvas id="dealerCompMonthlyChart"></canvas>
+            </div>
+          </div>
+
+          <!-- Charts 2 & 3 -->
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <div class="flex flex-col bg-slate-50/60 p-4 rounded-2xl border border-slate-100">
+              <div class="mb-3">
+                <h3 class="text-sm font-bold text-slate-800 flex items-center gap-1.5" id="chartDealerCompProjectTitle">
+                  <span>🏗️</span> Ropp vs Dealer Actual ใน Top โครงการ
+                </h3>
+                <p class="text-[11px] text-slate-400">เปรียบเทียบโอกาสและยอดขายจริงผ่าน Dealer รายโครงการ</p>
+              </div>
+              <div class="relative flex-1 min-h-[300px]">
+                <canvas id="dealerCompProjectChart"></canvas>
+              </div>
+            </div>
+
+            <div class="flex flex-col bg-slate-50/60 p-4 rounded-2xl border border-slate-100">
+              <div class="mb-3">
+                <h3 class="text-sm font-bold text-slate-800 flex items-center gap-1.5" id="chartDealerCompProductTitle">
+                  <span>📦</span> Ropp vs Dealer Actual รายกลุ่มสินค้า (Top Products)
+                </h3>
+                <p class="text-[11px] text-slate-400">เปรียบเทียบโอกาสและยอดขายจริงผ่าน Dealer รายกลุ่มสินค้า</p>
+              </div>
+              <div class="relative flex-1 min-h-[300px]">
+                <canvas id="dealerCompProductChart"></canvas>
+              </div>
+            </div>
           </div>
         </div>
-        <div class="overflow-x-auto custom-scrollbar max-h-80 relative">
-          <table class="w-full text-left text-sm border-collapse">
-            <thead class="bg-rose-100 text-slate-700 text-xs font-semibold sticky top-0 z-10 border-b border-rose-200 shadow-sm select-none">
-              <tr>
-                <th class="py-3 px-4 bg-rose-100 cursor-pointer hover:bg-rose-200 transition-colors" onclick="sortInactive('projectName')">
-                  ชื่อโครงการ / รหัส <span id="sort-inactive-projectName" class="text-slate-400 font-normal">⇅</span>
-                </th>
-                <th class="py-3 px-4 bg-rose-100 cursor-pointer hover:bg-rose-200 transition-colors" onclick="sortInactive('productGroup')">
-                  กลุ่มสินค้าที่ยอดดรอป (Col E) <span id="sort-inactive-productGroup" class="text-slate-400 font-normal">⇅</span>
-                </th>
-                <th class="py-3 px-4 bg-rose-100 text-center cursor-pointer hover:bg-rose-200 transition-colors" onclick="sortInactive('lastMonthYear')">
-                  เดือน/ปี ที่ซื้อล่าสุด <span id="sort-inactive-lastMonthYear" class="text-slate-400 font-normal">⇅</span>
-                </th>
-                <th class="py-3 px-4 bg-rose-100 text-right cursor-pointer hover:bg-rose-200 transition-colors" onclick="sortInactive('lastActVal')" id="inactiveLastActHead">
-                  ยอดซื้อล่าสุด <span id="sort-inactive-lastActVal" class="text-slate-400 font-normal">⇅</span>
-                </th>
-                <th class="py-3 px-4 bg-rose-100 text-right cursor-pointer hover:bg-rose-200 transition-colors" onclick="sortInactive('avgPastAct')" id="inactiveAvgPastHead">
-                  ยอดเฉลี่ยในอดีต <span id="sort-inactive-avgPastAct" class="text-slate-400 font-normal">⇅</span>
-                </th>
-                <th class="py-3 px-4 bg-rose-100 text-center cursor-pointer hover:bg-rose-200 transition-colors" onclick="sortInactive('inactiveMonths')">
-                  ขาดการซื้อไป <span id="sort-inactive-inactiveMonths" class="text-slate-400 font-normal">▼</span>
-                </th>
-                <th class="py-3 px-4 bg-rose-100 text-center">ระดับความเสี่ยง</th>
-              </tr>
-            </thead>
-            <tbody id="inactiveTableBody" class="divide-y divide-rose-100 text-slate-700 text-xs bg-white"></tbody>
-          </table>
+
+        <!-- Dealer Matched Table -->
+        <div id="dealerSection" class="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+          <div class="p-5 border-b border-slate-100 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+            <div class="flex items-start gap-2.5">
+              <span class="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center text-sm shrink-0 mt-0.5">🏬</span>
+              <div>
+                <h2 class="text-base font-bold text-slate-900">รายงานยอดขายจริงผ่านผู้แทนจำหน่าย (Dealer Matched Only)</h2>
+                <p class="text-xs text-slate-400 mt-0.5">
+                  แสดงเฉพาะโครงการที่รหัสตรงกับไฟล์ยอดขาย (<span id="dealerMatchSummary">รอการอัปโหลดไฟล์ Dealer</span>)
+                </p>
+              </div>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <select id="dealerYearFilter" class="text-xs px-3 py-2 border border-slate-200 rounded-xl bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500/30">
+                <option value="all">ปีทั้งหมด</option>
+              </select>
+              <select id="dealerMonthFilter" class="text-xs px-3 py-2 border border-slate-200 rounded-xl bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500/30">
+                <option value="all">เดือนทั้งหมด</option>
+              </select>
+              <input type="text" id="dealerSearchInput" placeholder="ค้นหา Dealer, รหัส หรือชื่อ..."
+                     class="text-xs px-3 py-2 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/30 bg-white w-40 sm:w-48">
+              <button onclick="exportDealerToExcel()" class="inline-flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold px-3.5 py-2 rounded-xl shadow-xs transition-all">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+                Export Excel
+              </button>
+            </div>
+          </div>
+
+          <div class="p-4 grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50/70 border-b border-slate-100 text-xs">
+            <div class="bg-white px-4 py-3 rounded-xl border border-slate-200/70 flex justify-between items-center">
+              <span class="text-slate-500 font-medium">รายการที่จับคู่ตรงกัน</span>
+              <span class="text-sm font-bold text-emerald-700 tabular-nums" id="dealerMatchedCount">0 รายการ</span>
+            </div>
+            <div class="bg-white px-4 py-3 rounded-xl border border-slate-200/70 flex justify-between items-center">
+              <span class="text-slate-500 font-medium">ปริมาณขายจริงรวม (Actual)</span>
+              <span class="text-sm font-bold text-slate-800 tabular-nums" id="dealerTotalActualQty">0.00</span>
+            </div>
+            <div class="bg-white px-4 py-3 rounded-xl border border-slate-200/70 flex justify-between items-center">
+              <span class="text-slate-500 font-medium">ยอดขายสุทธิรวม (NetAmount)</span>
+              <span class="text-sm font-bold text-emerald-600 tabular-nums" id="dealerTotalNetAmount">0.00 บาท</span>
+            </div>
+          </div>
+
+          <div class="overflow-x-auto custom-scrollbar max-h-80 relative">
+            <table class="w-full text-left text-xs border-collapse">
+              <thead class="bg-slate-50 text-slate-600 font-semibold sticky top-0 z-10 border-b border-slate-200 select-none">
+                <tr>
+                  <th class="py-3 px-3">ผู้แทนจำหน่าย (Dealer)</th>
+                  <th class="py-3 px-3">รหัสโครงการ (BP_PROJECT_SITE)</th>
+                  <th class="py-3 px-3">ชื่อโครงการ</th>
+                  <th class="py-3 px-3">กลุ่มสินค้า</th>
+                  <th class="py-3 px-2 text-center">เดือน/ปี</th>
+                  <th class="py-3 px-3 text-right">ปริมาณขาย (Actual)</th>
+                  <th class="py-3 px-3 text-center">หน่วย (Actual_RUNIT)</th>
+                  <th class="py-3 px-3 text-right">ยอดสุทธิ (NetAmount บาท)</th>
+                </tr>
+              </thead>
+              <tbody id="dealerTableBody" class="divide-y divide-slate-100 text-slate-700 bg-white">
+                <tr>
+                  <td colspan="8" class="py-8 text-center text-slate-400">ยังไม่มีข้อมูลยอดขาย Dealer หรือยังไม่ได้อัปโหลดไฟล์</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
 
-      <!-- SECTION 6: Main Analysis Table -->
-      <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-        <div class="p-5 border-b border-slate-200 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-          <div>
-            <h2 class="text-lg font-bold text-slate-800">วิเคราะห์สินค้าที่ซื้อจริงและโอกาส Cross-sell รายโครงการ</h2>
-            <p class="text-xs text-slate-400 mt-0.5">
-              คลิกที่ <span class="text-indigo-600 font-semibold underline">ชื่อโครงการ</span> เพื่อดูรายละเอียดสินค้า หรือคลิกหัวตารางเพื่อจัดเรียง (Sort)
-            </p>
+      <!-- TAB PANEL: FORECAST (Charts + Matrix Table) -->
+      <div id="tabPanel-forecast" class="tab-panel hidden space-y-6">
+        <div class="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5 space-y-5">
+          <div class="flex flex-col md:flex-row justify-between items-start md:items-center gap-3 border-b border-slate-100 pb-4">
+            <div class="flex items-start gap-2.5">
+              <span class="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center text-sm shrink-0 mt-0.5">🔮</span>
+              <div>
+                <h2 class="text-base font-bold text-slate-900">คาดการณ์ยอดขายล่วงหน้า (Sales Forecast)</h2>
+                <p class="text-xs text-slate-400 mt-0.5" id="forecastSubtitle">คำนวณจากแผนโอกาสขายล่วงหน้า (Ropp)</p>
+              </div>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <label class="inline-flex items-center gap-1.5 bg-emerald-50/70 hover:bg-emerald-50 text-emerald-900 border border-emerald-200/80 px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer transition-all select-none">
+                <input type="checkbox" id="forecastOnlyDealerActualCheckbox" class="rounded text-emerald-600 focus:ring-emerald-500 w-3.5 h-3.5 cursor-pointer">
+                <span>เฉพาะสินค้าที่มี Actual (Dealer)</span>
+                <span id="forecastDealerActualCountBadge" class="bg-emerald-600 text-white text-[10px] font-bold px-1.5 py-0.2 rounded-full">0</span>
+              </label>
+
+              <div class="inline-flex items-center gap-1.5 bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-xl text-xs font-semibold">
+                <span class="text-slate-500">หน่วยกราฟ:</span>
+                <select id="forecastUnitDisplayModeSelect" class="bg-transparent text-indigo-700 font-bold focus:outline-none cursor-pointer">
+                  <option value="baht">มูลค่า (บาท)</option>
+                  <option value="unit">ปริมาณ (หน่วยสินค้า)</option>
+                </select>
+              </div>
+
+              <div class="relative">
+                <button id="forecastProductDropdownBtn" type="button" class="inline-flex items-center gap-2 bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all">
+                  <span>🏷️</span>
+                  <span id="forecastProductDropdownLabel">เลือกกลุ่มสินค้าทั้งหมด</span>
+                  <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+                </button>
+                <div id="forecastProductDropdownMenu" class="dropdown-panel hidden absolute right-0 mt-2 w-80 bg-white border border-slate-200 rounded-2xl shadow-xl z-50 p-3 space-y-2">
+                  <div class="flex justify-between items-center pb-2 border-b border-slate-100">
+                    <span class="text-xs font-bold text-slate-700">กรอง / เพิ่มกลุ่มสินค้าเอง</span>
+                    <div class="flex gap-2">
+                      <button type="button" onclick="selectAllForecastProducts(true)" class="text-[11px] text-indigo-600 hover:underline">เลือกทั้งหมด</button>
+                      <span class="text-slate-300">|</span>
+                      <button type="button" onclick="selectAllForecastProducts(false)" class="text-[11px] text-slate-500 hover:underline">ล้างค่า</button>
+                    </div>
+                  </div>
+                  <p id="forecastDropdownHintText" class="text-[10px] text-slate-500 bg-slate-50 px-2 py-1 rounded-lg border border-slate-100">
+                    สามารถติ๊กเพิ่มหรือลดกลุ่มสินค้าที่ต้องการแสดงในกราฟและตารางได้อิสระ
+                  </p>
+                  <div id="forecastProductCheckboxList" class="max-h-56 overflow-y-auto custom-scrollbar space-y-1.5 text-xs text-slate-700"></div>
+                </div>
+              </div>
+            </div>
           </div>
-          <div class="flex flex-wrap items-center gap-2">
-            <input type="text" id="projectSearchInput" placeholder="ค้นหาชื่อโครงการ หรือ รหัส..."
-                   class="text-xs px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-400 w-56 shadow-sm">
-            <button onclick="exportProjectsToExcel()" class="inline-flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold px-3 py-2 rounded-lg shadow-sm transition-all">
-              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
-              Export Excel
-            </button>
+
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <!-- Forecast Chart 1: By Product -->
+            <div class="flex flex-col bg-slate-50/60 p-4 rounded-2xl border border-slate-100">
+              <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 mb-3">
+                <div>
+                  <h3 class="text-sm font-bold text-slate-800 flex items-center gap-1.5">
+                    <span>📦</span> Forecast รายกลุ่มสินค้า (Col E)
+                  </h3>
+                  <p class="text-[11px] text-slate-400">ความต้องการรายสินค้าตามช่วงเดือน (สูงสุด 4 เดือน)</p>
+                </div>
+                <div class="flex items-center gap-1 bg-white border border-slate-200 px-2.5 py-1 rounded-xl text-xs">
+                  <span class="text-slate-400">ตั้งแต่:</span>
+                  <select id="forecastStartSelect" class="bg-transparent text-slate-700 font-semibold focus:outline-none"></select>
+                  <span class="text-slate-400 ml-1">–</span>
+                  <select id="forecastEndSelect" class="bg-transparent text-slate-700 font-semibold focus:outline-none"></select>
+                </div>
+              </div>
+              <div class="relative flex-1 min-h-[300px]">
+                <canvas id="forecastProductChart"></canvas>
+              </div>
+            </div>
+
+            <!-- Forecast Chart 2: By Project -->
+            <div class="flex flex-col bg-slate-50/60 p-4 rounded-2xl border border-slate-100">
+              <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 mb-3">
+                <div>
+                  <h3 class="text-sm font-bold text-slate-800 flex items-center gap-1.5">
+                    <span>🏗️</span> Forecast รายโครงการ
+                  </h3>
+                  <p class="text-[11px] text-slate-400">Stacked Bar แยกกลุ่มสินค้า เฉพาะ 1 เดือนที่เลือก</p>
+                </div>
+                <div class="flex items-center gap-1.5 bg-white border border-slate-200 px-2.5 py-1 rounded-xl text-xs">
+                  <span class="text-slate-400 font-medium">เดือน:</span>
+                  <select id="forecastProjectSingleMonthSelect" class="bg-transparent text-indigo-700 font-bold focus:outline-none"></select>
+                </div>
+              </div>
+              <div class="relative flex-1 min-h-[300px]">
+                <canvas id="forecastProjectChart"></canvas>
+              </div>
+            </div>
           </div>
-        </div>
-        <div class="overflow-x-auto custom-scrollbar max-h-[500px]">
-          <table class="w-full text-left text-sm border-collapse">
-            <thead class="bg-slate-100 text-slate-700 text-xs font-semibold sticky top-0 z-10 border-b border-slate-200 select-none shadow-sm">
-              <tr>
-                <th class="py-3 px-4 bg-slate-100 cursor-pointer hover:bg-slate-200 transition-colors" onclick="sortTable('name')">
-                  ชื่อโครงการ / รหัส <span id="sort-name" class="text-slate-400 font-normal">⇅</span>
-                </th>
-                <th class="py-3 px-4 bg-slate-100">สินค้าที่เกิด Actual แล้ว (Col E)</th>
-                <th class="py-3 px-4 bg-slate-100" id="thTopOpp">สินค้าที่มี Opp สูงสุด 3 อันดับ</th>
-                <th class="py-3 px-4 bg-slate-100 text-right cursor-pointer hover:bg-slate-200 transition-colors" onclick="sortTable('ropp')" id="thRopp">
-                  ยอดโอกาส <span id="sort-ropp" class="text-slate-400 font-normal">⇅</span>
-                </th>
-                <th class="py-3 px-4 bg-slate-100 text-right cursor-pointer hover:bg-slate-200 transition-colors" onclick="sortTable('act')" id="thAct">
-                  ยอดจริง <span id="sort-act" class="text-slate-400 font-normal">⇅</span>
-                </th>
-                <th class="py-3 px-4 bg-slate-100 text-right cursor-pointer hover:bg-slate-200 transition-colors" onclick="sortTable('rate')">
-                  % Realized <span id="sort-rate" class="text-slate-400 font-normal">⇅</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody id="projectTableBody" class="divide-y divide-slate-100 text-slate-700 text-xs bg-white"></tbody>
-          </table>
+
+          <!-- Matrix Forecast Table -->
+          <div class="border border-slate-200/80 rounded-2xl overflow-hidden bg-white">
+            <div class="p-4 border-b border-slate-100 bg-slate-50/60 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+              <div>
+                <h3 class="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                  <span>📑</span> ตาราง Matrix คาดการณ์ยอดขาย (โครงการ × กลุ่มสินค้า)
+                </h3>
+                <p class="text-xs text-slate-400 mt-0.5">ปรับหน่วยแสดงผลแยกจากกราฟได้อิสระ</p>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <div class="inline-flex items-center gap-1.5 bg-white border border-slate-200 px-2.5 py-1.5 rounded-xl text-xs font-semibold">
+                  <span class="text-slate-500">หน่วยตาราง:</span>
+                  <select id="matrixUnitDisplayModeSelect" class="bg-transparent text-indigo-700 font-bold focus:outline-none cursor-pointer">
+                    <option value="baht">มูลค่า (บาท)</option>
+                    <option value="unit">ปริมาณ (หน่วยสินค้า)</option>
+                  </select>
+                </div>
+
+                <div class="flex items-center gap-1.5 bg-white border border-slate-200 px-2.5 py-1.5 rounded-xl text-xs">
+                  <span class="text-slate-500 font-medium">เดือน:</span>
+                  <select id="matrixMonthSelect" class="bg-transparent text-indigo-700 font-bold focus:outline-none"></select>
+                </div>
+                <input type="text" id="matrixSearchInput" placeholder="ค้นหาโครงการ..."
+                       class="text-xs px-3 py-1.5 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/30 bg-white w-40 sm:w-44">
+                <button onclick="exportForecastMatrixToExcel()" class="inline-flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold px-3.5 py-1.5 rounded-xl shadow-xs transition-all">
+                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+                  Export Excel
+                </button>
+              </div>
+            </div>
+            <div class="overflow-x-auto custom-scrollbar max-h-96 relative">
+              <table class="w-full text-left text-xs border-collapse" id="forecastMatrixTable">
+                <thead class="bg-slate-50 text-slate-600 font-semibold sticky top-0 z-10 border-b border-slate-200" id="matrixTableHead"></thead>
+                <tbody id="matrixTableBody" class="divide-y divide-slate-100 text-slate-700 bg-white"></tbody>
+              </table>
+            </div>
+          </div>
         </div>
       </div>
+
+      <!-- TAB PANEL: SITE VISIT (Photos & Weekly Site Reports) -->
+      <div id="tabPanel-sitevisit" class="tab-panel hidden space-y-6">
+        <div id="weeklySiteVisitSection" class="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+          <div class="p-5 border-b border-slate-100 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+            <div class="flex items-start gap-2.5">
+              <span class="w-8 h-8 rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center text-sm shrink-0 mt-0.5">📸</span>
+              <div>
+                <h2 class="text-base font-bold text-slate-900">บันทึกรูปภาพและความคืบหน้าหน้างาน (Site Visit)</h2>
+                <p class="text-xs text-slate-400 mt-0.5">
+                  แนบรูปถ่ายบันทึกทันที (ย่อขนาด ≤ 100 KB อัตโนมัติ) หรือสกัดข้อความด้วย AI
+                </p>
+              </div>
+            </div>
+
+            <!-- Consolidated Toolbar -->
+            <div class="flex flex-wrap items-center gap-2">
+              <!-- Multi-Select Month Filter -->
+              <div class="relative">
+                <button id="weeklySectionMonthDropdownBtn" type="button" class="inline-flex items-center gap-1.5 bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-semibold px-3 py-2 rounded-xl transition-all">
+                  <span>📅</span>
+                  <span id="weeklySectionMonthDropdownLabel">เลือกเดือนทั้งหมด</span>
+                  <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+                </button>
+                <div id="weeklySectionMonthDropdownMenu" class="dropdown-panel hidden absolute left-0 sm:right-0 sm:left-auto mt-2 w-64 bg-white border border-slate-200 rounded-2xl shadow-xl z-50 p-3 space-y-2">
+                  <div class="flex justify-between items-center pb-2 border-b border-slate-100">
+                    <span class="text-xs font-bold text-slate-700">กรองเดือนรายงาน Weekly</span>
+                    <div class="flex gap-2">
+                      <button type="button" onclick="selectAllWeeklyMonths(true)" class="text-[11px] text-sky-600 hover:underline font-medium">เลือกทั้งหมด</button>
+                      <span class="text-slate-300">|</span>
+                      <button type="button" onclick="selectAllWeeklyMonths(false)" class="text-[11px] text-slate-500 hover:underline">ล้างค่า</button>
+                    </div>
+                  </div>
+                  <div id="weeklySectionMonthCheckboxList" class="max-h-52 overflow-y-auto custom-scrollbar space-y-1.5 text-xs text-slate-700"></div>
+                </div>
+              </div>
+
+              <!-- Primary Action: Add Photos Directly -->
+              <label for="weeklyDirectFileInput" class="cursor-pointer inline-flex items-center gap-1.5 bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold px-3.5 py-2 rounded-xl shadow-xs transition-all">
+                <span>📷</span> <span>เพิ่มรูปหน้างาน</span>
+              </label>
+              <input type="file" id="weeklyDirectFileInput" accept="image/*" multiple class="hidden" />
+
+              <!-- Secondary Action: AI Scan -->
+              <button onclick="openSiteVisitModal()" class="inline-flex items-center gap-1.5 bg-purple-50 hover:bg-purple-100 text-purple-800 border border-purple-200 text-xs font-semibold px-3.5 py-2 rounded-xl transition-all">
+                <span>🤖</span> <span>สแกนด้วย AI</span>
+              </button>
+
+              <!-- Consolidated More Actions Dropdown -->
+              <div class="relative">
+                <button type="button" onclick="toggleWeeklyToolsMenu(event)" class="inline-flex items-center gap-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-semibold px-3.5 py-2 rounded-xl transition-all">
+                  <span>ส่งออก &amp; เครื่องมือ</span>
+                  <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+                </button>
+                <div id="weeklyToolsDropdownMenu" class="dropdown-panel hidden absolute right-0 mt-2 w-60 bg-white border border-slate-200 rounded-2xl shadow-xl z-50 p-2 space-y-1">
+                  <button id="openWeeklySelectExportModalBtn" type="button" onclick="openWeeklySelectExportModal(); closeWeeklyToolsMenu();"
+                          class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-indigo-50 text-slate-700 hover:text-indigo-700 text-left text-xs font-medium transition-colors">
+                    <span>📋</span> <span>Export Weekly (เลือกงาน + AI)</span>
+                  </button>
+                  <button type="button" onclick="openPptxExportModal(); closeWeeklyToolsMenu();"
+                          class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-orange-50 text-slate-700 hover:text-orange-700 text-left text-xs font-medium transition-colors">
+                    <span>📽️</span> <span>Export PowerPoint (.pptx)</span>
+                  </button>
+                  <button type="button" onclick="exportSiteVisitsToExcel(); closeWeeklyToolsMenu();"
+                          class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-emerald-50 text-slate-700 hover:text-emerald-700 text-left text-xs font-medium transition-colors">
+                    <span>📊</span> <span>Export Excel ทั้งหมด</span>
+                  </button>
+                  <button type="button" onclick="copyWeeklySummaryText(); closeWeeklyToolsMenu();"
+                          class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-sky-50 text-slate-700 hover:text-sky-700 text-left text-xs font-medium transition-colors">
+                    <span>💬</span> <span>คัดลอกสรุปส่ง LINE</span>
+                  </button>
+                  <div class="border-t border-slate-100 my-1"></div>
+                  <button type="button" onclick="openCompressExistingPhotosModal(); closeWeeklyToolsMenu();"
+                          class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-amber-50 text-slate-700 hover:text-amber-700 text-left text-xs font-medium transition-colors">
+                    <span>🗜️</span> <span>ย่อขนาดรูปเดิมในเครื่อง</span>
+                  </button>
+                  <button type="button" onclick="clearSiteVisitData(); closeWeeklyToolsMenu();"
+                          class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-rose-50 text-rose-600 text-left text-xs font-medium transition-colors">
+                    <span>🗑️</span> <span>ล้างรายงานทั้งหมด</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div id="weeklySummaryContainer" class="p-5 space-y-5">
+            <!-- Compact Inline Drag & Drop Zone -->
+            <div id="weeklyInlineDropZone" class="border border-dashed border-sky-300 hover:border-sky-500 bg-sky-50/30 rounded-2xl p-4 text-center cursor-pointer transition-all">
+              <div class="flex items-center justify-center gap-2 text-sky-800 font-semibold text-xs">
+                <span class="text-base">🖼️</span>
+                <span>ลากรูปถ่ายหน้างานมาวางตรงนี้ หรือคลิกเพื่อเพิ่มรูปภาพเข้าโครงการ (ย่อขนาด ≤ 100 KB อัตโนมัติ)</span>
+              </div>
+            </div>
+
+            <!-- Empty State -->
+            <div id="weeklyEmptyState" class="text-center py-10">
+              <span class="text-4xl">📸</span>
+              <p class="text-sm font-semibold text-slate-700 mt-2">ยังไม่มีรูปภาพหรือประวัติการเข้าเยี่ยมหน้างาน</p>
+              <p class="text-xs text-slate-400 mt-1">คลิก "เพิ่มรูปหน้างาน" ด้านบน หรือลากไฟล์มาวางในกล่องเพื่อเริ่มต้น</p>
+            </div>
+
+            <!-- Site Visit Cards Grid -->
+            <div id="weeklyCardsGrid" class="hidden grid grid-cols-1 md:grid-cols-2 gap-5"></div>
+          </div>
+        </div>
+      </div>
+
     </div>
   </main>
 
   <!-- Modal 1: Gemini API Key Modal -->
-  <div id="geminiKeyModal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
-    <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden border border-slate-100">
-      <div class="p-5 border-b border-purple-100 bg-purple-50 flex justify-between items-center">
-        <div class="flex items-center gap-2">
-          <span class="text-xl">🔑</span>
-          <h3 class="text-base font-bold text-purple-950">ตั้งค่า Gemini API Key</h3>
+  <div id="geminiKeyModal" class="fixed inset-0 bg-slate-900/50 modal-backdrop z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden border border-slate-200/80">
+      <div class="p-5 border-b border-slate-100 flex justify-between items-center">
+        <div class="flex items-center gap-2.5">
+          <span class="w-8 h-8 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center text-base">🔑</span>
+          <h3 class="text-base font-bold text-slate-900">ตั้งค่า Gemini API Key</h3>
         </div>
-        <button onclick="closeGeminiKeyModal()" class="text-slate-400 hover:text-slate-600 p-1 rounded-full">
+        <button onclick="closeGeminiKeyModal()" class="text-slate-400 hover:text-slate-600 p-1.5 rounded-full hover:bg-slate-100 transition-colors">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
         </button>
       </div>
       <div class="p-5 space-y-4 text-xs">
         <div>
-          <label class="block font-semibold text-slate-700 mb-1">ระบุ Google Gemini API Key:</label>
-          <input type="password" id="geminiApiKeyInput" placeholder="AIzaSy..." 
-                 class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 font-mono text-sm">
+          <label class="block font-semibold text-slate-700 mb-1.5">ระบุ Google Gemini API Key:</label>
+          <input type="password" id="geminiApiKeyInput" placeholder="AIzaSy..."
+                 class="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-purple-500/30 focus:border-purple-400 font-mono text-sm">
           <p class="text-[11px] text-slate-400 mt-1.5">
-            🔒 คีย์จะถูกจัดเก็บบน <strong>IndexedDB</strong> ในเบราว์เซอร์ของคุณเท่านั้น ปลอดภัย ไม่มีการส่งกลับไปยังเซิร์ฟเวอร์ภายนอกใดๆ
+            🔒 คีย์จะถูกจัดเก็บบน <strong>IndexedDB</strong> ในเบราว์เซอร์ของคุณเท่านั้น
           </p>
         </div>
-        <div id="keyStatusBadge" class="p-2.5 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between text-slate-600">
+        <div id="keyStatusBadge" class="p-3 rounded-xl bg-slate-50 border border-slate-200/80 flex items-center justify-between text-slate-600">
           <span>สถานะ API Key:</span>
           <span id="keyStatusText" class="font-bold text-amber-600">ยังไม่ได้ระบุ</span>
         </div>
       </div>
-      <div class="p-4 border-t border-slate-100 bg-slate-50 flex justify-between gap-2">
-        <button onclick="deleteGeminiApiKey()" class="px-3 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold rounded-lg transition-colors">
+      <div class="p-4 border-t border-slate-100 bg-slate-50/60 flex justify-between gap-2">
+        <button onclick="deleteGeminiApiKey()" class="px-3.5 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold rounded-xl transition-colors">
           ลบ Key
         </button>
         <div class="flex gap-2">
-          <button onclick="closeGeminiKeyModal()" class="px-4 py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-semibold rounded-lg transition-colors">
+          <button onclick="closeGeminiKeyModal()" class="px-4 py-2 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-semibold rounded-xl transition-colors">
             ยกเลิก
           </button>
-          <button onclick="saveGeminiApiKey()" class="px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold rounded-lg shadow-sm transition-colors">
+          <button onclick="saveGeminiApiKey()" class="px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold rounded-xl shadow-xs transition-colors">
             บันทึก Key
           </button>
         </div>
@@ -752,38 +845,36 @@
   </div>
 
   <!-- Modal 2: Site Visit Upload & AI Analysis Modal -->
-  <div id="siteVisitModal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
-    <div class="bg-white rounded-2xl shadow-2xl max-w-xl w-full max-h-[90vh] flex flex-col overflow-hidden border border-slate-100">
-      <div class="p-5 border-b border-sky-100 bg-sky-50 flex justify-between items-center">
-        <div class="flex items-center gap-2">
-          <span class="text-xl">🤖</span>
+  <div id="siteVisitModal" class="fixed inset-0 bg-slate-900/50 modal-backdrop z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-xl w-full max-h-[90vh] flex flex-col overflow-hidden border border-slate-200/80">
+      <div class="p-5 border-b border-slate-100 flex justify-between items-center">
+        <div class="flex items-center gap-2.5">
+          <span class="w-9 h-9 rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center text-lg">🤖</span>
           <div>
-            <h3 class="text-base font-bold text-sky-950">วิเคราะห์ภาพรายงานหน้างานด้วย AI</h3>
-            <p class="text-xs text-sky-700">ใช้โมเดล gemini-3.5-flash-lite สังเคราะห์ข้อมูลทุกภาพรวมเป็น 1 รายงาน (บีบอัดภาพ ≤ 100 KB)</p>
+            <h3 class="text-base font-bold text-slate-900">วิเคราะห์ภาพรายงานหน้างานด้วย AI</h3>
+            <p class="text-xs text-slate-400">สังเคราะห์ข้อมูลทุกภาพรวมเป็น 1 รายงาน (บีบอัดภาพ ≤ 100 KB)</p>
           </div>
         </div>
-        <button onclick="closeSiteVisitModal()" class="text-slate-400 hover:text-slate-600 p-1 rounded-full">
+        <button onclick="closeSiteVisitModal()" class="text-slate-400 hover:text-slate-600 p-1.5 rounded-full hover:bg-slate-100 transition-colors">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
         </button>
       </div>
 
       <div class="p-5 overflow-y-auto space-y-4 custom-scrollbar text-xs">
         <div>
-          <label class="block font-semibold text-slate-700 mb-1">เลือกโครงการเป้าหมาย (หากไม่เลือก AI จะพยายามระบุจากภาพ):</label>
-          <select id="modalSiteProjectSelect" class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-500 bg-white">
+          <label class="block font-semibold text-slate-700 mb-1.5">เลือกโครงการเป้าหมาย (หากไม่เลือก AI จะระบุจากภาพ):</label>
+          <select id="modalSiteProjectSelect" class="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-sky-500/30 bg-white">
             <option value="auto">🤖 ให้อ่านและระบุอัตโนมัติจากภาพ</option>
           </select>
         </div>
 
-        <!-- กล่องเลือกรูปภาพ -->
-        <div id="siteVisitDropZone" class="border-2 border-dashed border-sky-300 hover:border-sky-500 bg-sky-50/30 rounded-xl p-6 text-center cursor-pointer transition-all">
+        <div id="siteVisitDropZone" class="border-2 border-dashed border-sky-300 hover:border-sky-500 bg-sky-50/30 rounded-2xl p-6 text-center cursor-pointer transition-all">
           <span class="text-3xl">🖼️</span>
           <p class="text-xs font-semibold text-slate-700 mt-2">ลากรูปภาพมาวางที่นี่ หรือคลิกเพื่อเลือกภาพ (เลือกได้หลายรูป)</p>
-          <p class="text-[11px] text-slate-400 mt-0.5">รองรับไฟล์ PNG, JPG, JPEG (ระบบจะย่อขนาด ≤ 100 KB อัตโนมัติ และนำภาพทั้งหมดมารวมสรุปเป็นกล่องเดียวกัน)</p>
+          <p class="text-[11px] text-slate-400 mt-0.5">รองรับ PNG, JPG, JPEG (ย่อขนาด ≤ 100 KB อัตโนมัติ)</p>
           <input type="file" id="siteVisitFileInput" accept="image/*" multiple class="hidden">
         </div>
 
-        <!-- รายการภาพที่เลือก -->
         <div id="selectedImagesPreviewContainer" class="hidden space-y-2">
           <div class="flex justify-between items-center font-semibold text-slate-600">
             <span>รูปภาพที่เลือก (<span id="selectedImagesCount">0</span> รูป):</span>
@@ -792,7 +883,6 @@
           <div id="siteImagesThumbnailGrid" class="grid grid-cols-4 gap-2 max-h-36 overflow-y-auto custom-scrollbar p-1"></div>
         </div>
 
-        <!-- แสดงสถานะ AI Processing -->
         <div id="aiProcessProgressBar" class="hidden p-4 rounded-xl bg-sky-50 border border-sky-200 text-sky-900 space-y-2">
           <div class="flex justify-between items-center font-semibold">
             <span id="aiProcessStatusText" class="flex items-center gap-1.5">
@@ -807,11 +897,11 @@
         </div>
       </div>
 
-      <div class="p-4 border-t border-slate-100 bg-slate-50 flex justify-end gap-2">
-        <button onclick="closeSiteVisitModal()" class="px-4 py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-semibold rounded-lg transition-colors">
+      <div class="p-4 border-t border-slate-100 bg-slate-50/60 flex justify-end gap-2">
+        <button onclick="closeSiteVisitModal()" class="px-4 py-2 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-semibold rounded-xl transition-colors">
           ยกเลิก
         </button>
-        <button id="startAiAnalysisBtn" onclick="processSiteVisitImagesWithAI()" class="px-5 py-2 bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold rounded-lg shadow-sm transition-colors flex items-center gap-1.5">
+        <button id="startAiAnalysisBtn" onclick="processSiteVisitImagesWithAI()" class="px-5 py-2 bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold rounded-xl shadow-xs transition-colors flex items-center gap-1.5">
           <span>🚀</span> เริ่มวิเคราะห์ด้วย AI
         </button>
       </div>
@@ -819,32 +909,32 @@
   </div>
 
   <!-- Modal 3: Cross-sell List Modal -->
-  <div id="crossSellModal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
-    <div class="bg-white rounded-2xl shadow-2xl max-w-4xl w-full max-h-[85vh] flex flex-col overflow-hidden border border-slate-100">
-      <div class="p-5 border-b border-slate-200 bg-amber-50/70 flex justify-between items-start">
+  <div id="crossSellModal" class="fixed inset-0 bg-slate-900/50 modal-backdrop z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-4xl w-full max-h-[85vh] flex flex-col overflow-hidden border border-slate-200/80">
+      <div class="p-5 border-b border-slate-100 flex justify-between items-start">
         <div>
           <div class="flex items-center gap-2">
-            <span class="bg-amber-100 text-amber-800 text-xs px-2.5 py-0.5 rounded-md font-semibold">Cross-sell Projects</span>
-            <span class="text-xs text-slate-500" id="crossSellModalCount">0 โครงการ</span>
+            <span class="bg-amber-100 text-amber-800 text-[11px] px-2.5 py-0.5 rounded-full font-semibold">Cross-sell Projects</span>
+            <span class="text-xs text-slate-400" id="crossSellModalCount">0 โครงการ</span>
           </div>
-          <h3 class="text-lg font-bold text-slate-900 mt-1">รายชื่อโครงการที่มียอดซื้อจริง (Actual) มากกว่า 1 สินค้า</h3>
-          <p class="text-xs text-slate-500">คลิกที่ชื่อโครงการเพื่อดูรายละเอียดยอดเงินและสินค้าทั้งหมดในโครงการ</p>
+          <h3 class="text-lg font-bold text-slate-900 mt-1.5">รายชื่อโครงการที่มียอดซื้อจริง (Actual) มากกว่า 1 สินค้า</h3>
+          <p class="text-xs text-slate-400">คลิกที่ชื่อโครงการเพื่อดูรายละเอียดยอดเงินและสินค้าทั้งหมด</p>
         </div>
-        <button onclick="closeCrossSellModal()" class="text-slate-400 hover:text-slate-700 bg-white hover:bg-slate-200 p-2 rounded-full transition-all">
+        <button onclick="closeCrossSellModal()" class="text-slate-400 hover:text-slate-600 p-1.5 rounded-full hover:bg-slate-100 transition-colors">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
         </button>
       </div>
-      <div class="p-4 border-b border-slate-100 bg-white flex justify-between items-center gap-3">
-        <input type="text" id="crossSellSearchInput" placeholder="ค้นหาชื่อโครงการ หรือ สินค้าที่ซื้อ..." class="text-xs px-3 py-1.5 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-amber-500 w-full sm:w-72">
-        <button onclick="exportCrossSellToExcel()" class="inline-flex items-center gap-1.5 bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold px-3 py-1.5 rounded-lg shadow-sm transition-all whitespace-nowrap">
+      <div class="p-4 border-b border-slate-100 bg-slate-50/50 flex justify-between items-center gap-3">
+        <input type="text" id="crossSellSearchInput" placeholder="ค้นหาชื่อโครงการ หรือ สินค้าที่ซื้อ..." class="text-xs px-3.5 py-2 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500/30 bg-white w-full sm:w-72">
+        <button onclick="exportCrossSellToExcel()" class="inline-flex items-center gap-1.5 bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold px-3.5 py-2 rounded-xl shadow-xs transition-all whitespace-nowrap">
           <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
           Export Excel
         </button>
       </div>
       <div class="overflow-y-auto p-4 custom-scrollbar flex-1">
-        <div class="border border-slate-200 rounded-xl overflow-hidden shadow-sm">
+        <div class="border border-slate-200 rounded-xl overflow-hidden">
           <table class="w-full text-left text-xs border-collapse">
-            <thead class="bg-slate-100 text-slate-700 font-semibold border-b border-slate-200">
+            <thead class="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
               <tr>
                 <th class="py-3 px-4">ชื่อโครงการ / รหัส</th>
                 <th class="py-3 px-3 text-center">จำนวนสินค้าที่ซื้อ</th>
@@ -856,8 +946,8 @@
           </table>
         </div>
       </div>
-      <div class="p-3 border-t border-slate-200 bg-slate-50 flex justify-end">
-        <button onclick="closeCrossSellModal()" class="px-5 py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-semibold rounded-lg transition-colors">
+      <div class="p-3.5 border-t border-slate-100 bg-slate-50/60 flex justify-end">
+        <button onclick="closeCrossSellModal()" class="px-5 py-2 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-semibold rounded-xl transition-colors">
           ปิดหน้าต่าง
         </button>
       </div>
@@ -865,45 +955,45 @@
   </div>
 
   <!-- Modal 4: Project Details Modal -->
-  <div id="projectModal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
-    <div class="bg-white rounded-2xl shadow-2xl max-w-4xl w-full max-h-[90vh] flex flex-col overflow-hidden border border-slate-100">
-      <div class="p-6 border-b border-slate-200 bg-slate-50/70 flex justify-between items-start">
+  <div id="projectModal" class="fixed inset-0 bg-slate-900/50 modal-backdrop z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-4xl w-full max-h-[90vh] flex flex-col overflow-hidden border border-slate-200/80">
+      <div class="p-5 border-b border-slate-100 flex justify-between items-start">
         <div>
           <div class="flex items-center gap-2">
-            <span class="bg-indigo-100 text-indigo-700 font-mono text-xs px-2.5 py-0.5 rounded-md font-semibold" id="modalProjectId">-</span>
+            <span class="bg-indigo-50 text-indigo-700 font-mono text-xs px-2.5 py-0.5 rounded-lg font-semibold" id="modalProjectId">-</span>
             <span class="text-xs text-slate-400">รายละเอียดสินค้าในโครงการ</span>
           </div>
-          <h3 class="text-xl font-bold text-slate-900 mt-1" id="modalProjectName">-</h3>
+          <h3 class="text-lg font-bold text-slate-900 mt-1" id="modalProjectName">-</h3>
         </div>
-        <button onclick="closeModal()" class="text-slate-400 hover:text-slate-700 bg-white hover:bg-slate-200 p-2 rounded-full transition-all">
+        <button onclick="closeModal()" class="text-slate-400 hover:text-slate-600 p-1.5 rounded-full hover:bg-slate-100 transition-colors">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
         </button>
       </div>
-      <div class="grid grid-cols-3 gap-4 p-5 bg-indigo-50/30 border-b border-indigo-100 text-center">
-        <div class="bg-white p-3 rounded-xl border border-indigo-100 shadow-sm">
+      <div class="grid grid-cols-3 gap-3 p-4 bg-slate-50/70 border-b border-slate-100 text-center">
+        <div class="bg-white p-3 rounded-xl border border-slate-200/70">
           <div class="text-[11px] text-slate-500 font-medium" id="modalRoppLabel">ยอดโอกาสรวม (Ropp)</div>
-          <div class="text-base font-bold text-blue-600 mt-0.5" id="modalTotalRopp">0.00</div>
+          <div class="text-base font-bold text-blue-600 mt-0.5 tabular-nums" id="modalTotalRopp">0.00</div>
         </div>
-        <div class="bg-white p-3 rounded-xl border border-emerald-100 shadow-sm">
+        <div class="bg-white p-3 rounded-xl border border-slate-200/70">
           <div class="text-[11px] text-slate-500 font-medium" id="modalActLabel">ยอดขายจริงรวม (Act)</div>
-          <div class="text-base font-bold text-emerald-600 mt-0.5" id="modalTotalAct">0.00</div>
+          <div class="text-base font-bold text-emerald-600 mt-0.5 tabular-nums" id="modalTotalAct">0.00</div>
         </div>
-        <div class="bg-white p-3 rounded-xl border border-indigo-100 shadow-sm">
+        <div class="bg-white p-3 rounded-xl border border-slate-200/70">
           <div class="text-[11px] text-slate-500 font-medium">อัตราความสำเร็จ</div>
-          <div class="text-base font-bold text-indigo-600 mt-0.5" id="modalRealizeRate">0%</div>
+          <div class="text-base font-bold text-indigo-600 mt-0.5 tabular-nums" id="modalRealizeRate">0%</div>
         </div>
       </div>
-      <div class="overflow-y-auto p-6 custom-scrollbar flex-1">
+      <div class="overflow-y-auto p-5 custom-scrollbar flex-1">
         <div class="flex justify-between items-center mb-3">
           <h4 class="text-xs font-bold text-slate-500 uppercase tracking-wider">รายการกลุ่มสินค้าทั้งหมดในโครงการ (Column E)</h4>
-          <button onclick="exportModalProductsToExcel()" class="inline-flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-semibold px-3 py-1 rounded-lg shadow-sm transition-all">
+          <button onclick="exportModalProductsToExcel()" class="inline-flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-semibold px-3 py-1.5 rounded-xl shadow-xs transition-all">
             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
             Export รายการสินค้านี้ (.xlsx)
           </button>
         </div>
-        <div class="border border-slate-200 rounded-xl overflow-hidden shadow-sm">
+        <div class="border border-slate-200 rounded-xl overflow-hidden">
           <table class="w-full text-left text-xs border-collapse">
-            <thead class="bg-slate-100 text-slate-700 font-semibold border-b border-slate-200">
+            <thead class="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
               <tr>
                 <th class="py-3 px-4">กลุ่มสินค้า (Col E)</th>
                 <th class="py-3 px-3 text-right">ราคา/หน่วย (บาท)</th>
@@ -918,37 +1008,37 @@
           </table>
         </div>
       </div>
-      <div class="p-4 border-t border-slate-200 bg-slate-50 flex justify-end">
-        <button onclick="closeModal()" class="px-5 py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-semibold rounded-lg transition-colors">
+      <div class="p-3.5 border-t border-slate-100 bg-slate-50/60 flex justify-end">
+        <button onclick="closeModal()" class="px-5 py-2 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-semibold rounded-xl transition-colors">
           ปิดหน้าต่าง
         </button>
       </div>
     </div>
   </div>
 
-  <!-- Modal 5: Lightbox เปิดดูรูปถ่ายหน้างานขนาดเต็ม -->
-  <div id="imageLightboxModal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-md z-50 hidden flex items-center justify-center p-4">
+  <!-- Modal 5: Lightbox -->
+  <div id="imageLightboxModal" class="fixed inset-0 bg-slate-950/85 modal-backdrop z-50 hidden flex items-center justify-center p-4">
     <div class="relative max-w-4xl max-h-[90vh] flex flex-col items-center">
-      <button onclick="closeImageLightbox()" class="absolute -top-10 right-0 text-white hover:text-slate-300 bg-slate-800/60 p-2 rounded-full focus:outline-none">
+      <button onclick="closeImageLightbox()" class="absolute -top-10 right-0 text-white hover:text-slate-300 bg-slate-800/70 p-2 rounded-full focus:outline-none">
         <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
       </button>
-      <img id="lightboxImage" src="" alt="Site Visit Photo" class="max-w-full max-h-[80vh] rounded-xl object-contain shadow-2xl">
+      <img id="lightboxImage" src="" alt="Site Visit Photo" class="max-w-full max-h-[80vh] rounded-2xl object-contain shadow-2xl">
       <div id="lightboxCaption" class="mt-2.5 text-xs text-slate-300 font-medium text-center"></div>
     </div>
   </div>
 
-  <!-- Modal 6: Edit Site Visit Modal (แก้ไขข้อความในกล่องสรุป) -->
-  <div id="editSiteVisitModal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
-    <div class="bg-white rounded-2xl shadow-2xl max-w-2xl w-full max-h-[90vh] flex flex-col overflow-hidden border border-slate-100">
-      <div class="p-5 border-b border-amber-100 bg-amber-50/70 flex justify-between items-center">
-        <div class="flex items-center gap-2">
-          <span class="text-xl">✏️</span>
+  <!-- Modal 6: Edit Site Visit Modal -->
+  <div id="editSiteVisitModal" class="fixed inset-0 bg-slate-900/50 modal-backdrop z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-2xl w-full max-h-[90vh] flex flex-col overflow-hidden border border-slate-200/80">
+      <div class="p-5 border-b border-slate-100 flex justify-between items-center">
+        <div class="flex items-center gap-2.5">
+          <span class="w-9 h-9 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center text-lg">✏️</span>
           <div>
-            <h3 class="text-base font-bold text-amber-950">แก้ไขข้อมูลรายงานหน้างาน</h3>
-            <p class="text-xs text-amber-700">ปรับแต่งข้อความ ความคืบหน้า และแผนงานได้โดยตรง</p>
+            <h3 class="text-base font-bold text-slate-900">แก้ไขข้อมูลรายงานหน้างาน</h3>
+            <p class="text-xs text-slate-400">ปรับแต่งข้อความ ความคืบหน้า และแผนงานได้โดยตรง</p>
           </div>
         </div>
-        <button onclick="closeEditSiteVisitModal()" class="text-slate-400 hover:text-slate-600 p-1 rounded-full">
+        <button onclick="closeEditSiteVisitModal()" class="text-slate-400 hover:text-slate-600 p-1.5 rounded-full hover:bg-slate-100 transition-colors">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
         </button>
       </div>
@@ -959,26 +1049,26 @@
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label class="block font-semibold text-slate-700 mb-1">ชื่อโครงการ:</label>
-            <input type="text" id="editProjectName" class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-500 font-medium">
+            <input type="text" id="editProjectName" class="w-full px-3 py-2 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500/30 font-medium">
           </div>
           <div>
             <label class="block font-semibold text-slate-700 mb-1">รหัสโครงการ:</label>
-            <input type="text" id="editProjectId" class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-500 font-mono">
+            <input type="text" id="editProjectId" class="w-full px-3 py-2 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500/30 font-mono">
           </div>
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div>
             <label class="block font-semibold text-slate-700 mb-1">ผู้รับเหมา:</label>
-            <input type="text" id="editContractor" class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-500">
+            <input type="text" id="editContractor" class="w-full px-3 py-2 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500/30">
           </div>
           <div>
             <label class="block font-semibold text-slate-700 mb-1">วันที่เข้าตรวจ:</label>
-            <input type="text" id="editVisitDate" class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-500">
+            <input type="text" id="editVisitDate" class="w-full px-3 py-2 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500/30">
           </div>
           <div>
             <label class="block font-semibold text-slate-700 mb-1">ระดับความเสี่ยง:</label>
-            <select id="editRiskLevel" class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-500 bg-white font-medium">
+            <select id="editRiskLevel" class="w-full px-3 py-2 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500/30 bg-white font-medium">
               <option value="Low">ปกติ (Low Risk)</option>
               <option value="Medium">เฝ้าระวัง (Medium Risk)</option>
               <option value="High">วิกฤต (High Risk)</option>
@@ -987,70 +1077,70 @@
         </div>
 
         <div>
-          <label class="block font-semibold text-slate-700 mb-1">ความคืบหน้า & การใช้งานสินค้า:</label>
-          <textarea id="editSiteProgress" rows="3" class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-500 leading-relaxed"></textarea>
+          <label class="block font-semibold text-slate-700 mb-1">ความคืบหน้า &amp; การใช้งานสินค้า:</label>
+          <textarea id="editSiteProgress" rows="3" class="w-full px-3 py-2 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500/30 leading-relaxed"></textarea>
         </div>
 
         <div>
           <label class="block font-semibold text-slate-700 mb-1">แผนเรียกสินค้า (Material Forecast):</label>
-          <textarea id="editMaterialForecast" rows="2" class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-500 leading-relaxed"></textarea>
+          <textarea id="editMaterialForecast" rows="2" class="w-full px-3 py-2 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500/30 leading-relaxed"></textarea>
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label class="block font-semibold text-slate-700 mb-1">ปัญหา / ความเสี่ยง:</label>
-            <textarea id="editIssuesAndRisks" rows="2" class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-500 leading-relaxed"></textarea>
+            <textarea id="editIssuesAndRisks" rows="2" class="w-full px-3 py-2 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500/30 leading-relaxed"></textarea>
           </div>
           <div>
             <label class="block font-semibold text-slate-700 mb-1">สิ่งที่ต้องติดตามสัปดาห์หน้า:</label>
-            <textarea id="editNextWeekActions" rows="2" class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-500 leading-relaxed"></textarea>
+            <textarea id="editNextWeekActions" rows="2" class="w-full px-3 py-2 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500/30 leading-relaxed"></textarea>
           </div>
         </div>
       </div>
 
-      <div class="p-4 border-t border-slate-100 bg-slate-50 flex justify-end gap-2">
-        <button onclick="closeEditSiteVisitModal()" class="px-4 py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-semibold rounded-lg transition-colors">
+      <div class="p-4 border-t border-slate-100 bg-slate-50/60 flex justify-end gap-2">
+        <button onclick="closeEditSiteVisitModal()" class="px-4 py-2 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-semibold rounded-xl transition-colors">
           ยกเลิก
         </button>
-        <button onclick="saveEditSiteVisit()" class="px-5 py-2 bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold rounded-lg shadow-sm transition-colors flex items-center gap-1.5">
+        <button onclick="saveEditSiteVisit()" class="px-5 py-2 bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold rounded-xl shadow-xs transition-colors flex items-center gap-1.5">
           <span>💾</span> บันทึกการแก้ไข
         </button>
       </div>
     </div>
   </div>
 
-  <!-- Modal 7: Merge Projects Modal (รวมเฉพาะ Actual และ Report Site Visit) -->
-  <div id="mergeProjectsModal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
-    <div class="bg-white rounded-2xl shadow-2xl max-w-2xl w-full max-h-[90vh] flex flex-col overflow-hidden border border-slate-100">
-      <div class="p-5 border-b border-teal-100 bg-teal-50/80 flex justify-between items-center">
-        <div class="flex items-center gap-2">
-          <span class="text-xl">🔗</span>
+  <!-- Modal 7: Merge Projects Modal -->
+  <div id="mergeProjectsModal" class="fixed inset-0 bg-slate-900/50 modal-backdrop z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-2xl w-full max-h-[90vh] flex flex-col overflow-hidden border border-slate-200/80">
+      <div class="p-5 border-b border-slate-100 flex justify-between items-center">
+        <div class="flex items-center gap-2.5">
+          <span class="w-9 h-9 rounded-xl bg-teal-50 text-teal-600 flex items-center justify-center text-lg">🔗</span>
           <div>
-            <h3 class="text-base font-bold text-teal-950">รวมข้อมูลโครงการ (เฉพาะ Actual และ Report Site Visit)</h3>
-            <p class="text-xs text-teal-700">เลือกโครงการหลัก (Main) และเลือกโครงการรองที่จะนำยอด Actual และรายงานหน้างานมารวม</p>
+            <h3 class="text-base font-bold text-slate-900">รวมข้อมูลโครงการ (เฉพาะ Actual และ Site Visit)</h3>
+            <p class="text-xs text-slate-400">เลือกโครงการหลักและโครงการรองที่จะนำยอด Actual และรายงานหน้างานมารวม</p>
           </div>
         </div>
-        <button onclick="closeMergeProjectsModal()" class="text-slate-400 hover:text-slate-600 p-1 rounded-full">
+        <button onclick="closeMergeProjectsModal()" class="text-slate-400 hover:text-slate-600 p-1.5 rounded-full hover:bg-slate-100 transition-colors">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
         </button>
       </div>
 
       <div class="p-5 overflow-y-auto space-y-4 custom-scrollbar text-xs">
-        <div class="p-3 rounded-xl bg-teal-50/60 border border-teal-200 text-teal-900 text-[11px] leading-relaxed">
+        <div class="p-3 rounded-xl bg-teal-50/60 border border-teal-200/70 text-teal-900 text-[11px] leading-relaxed">
           ℹ️ <strong>ขอบเขตการรวมข้อมูล:</strong> ระบบจะย้ายเฉพาะ <strong>ยอดขายจริง (Actual ทั้งจากไฟล์หลักและ Dealer)</strong> และ <strong>รายงาน/รูปภาพหน้างาน (Site Visit)</strong> จากโครงการรองไปรวมไว้ที่โครงการหลัก โดย <strong>ไม่นำยอดโอกาส (Ropp / Forecast)</strong> มารวมด้วย
         </div>
 
         <div>
-          <label class="block font-bold text-slate-700 mb-1">1. เลือกโครงการหลัก (Main Project) ที่ต้องการให้เป็นตัวหลัก:</label>
-          <select id="mergeMainProjectSelect" onchange="renderMergeSourceProjectsList()" class="w-full px-3 py-2 border border-teal-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white font-semibold text-teal-900">
+          <label class="block font-bold text-slate-700 mb-1.5">1. เลือกโครงการหลัก (Main Project):</label>
+          <select id="mergeMainProjectSelect" onchange="renderMergeSourceProjectsList()" class="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-teal-500/30 bg-white font-semibold text-teal-900">
             <option value="">-- กรุณาเลือกโครงการหลัก --</option>
           </select>
         </div>
 
         <div>
-          <div class="flex justify-between items-center mb-1">
-            <label class="font-bold text-slate-700">2. เลือกโครงการรองที่จะนำมารวม (เลือกได้มากกว่า 1 โครงการ):</label>
-            <input type="text" id="mergeSourceSearchInput" oninput="renderMergeSourceProjectsList()" placeholder="ค้นหาโครงการรอง..." class="px-2.5 py-1 border border-slate-200 rounded-md text-[11px] focus:outline-none focus:ring-1 focus:ring-teal-500 w-44">
+          <div class="flex justify-between items-center mb-1.5">
+            <label class="font-bold text-slate-700">2. เลือกโครงการรองที่จะนำมารวม (เลือกได้มากกว่า 1):</label>
+            <input type="text" id="mergeSourceSearchInput" oninput="renderMergeSourceProjectsList()" placeholder="ค้นหาโครงการรอง..." class="px-3 py-1 border border-slate-200 rounded-lg text-[11px] focus:outline-none focus:ring-1 focus:ring-teal-500 w-44">
           </div>
           <div id="mergeSourceProjectsList" class="max-h-44 overflow-y-auto custom-scrollbar border border-slate-200 rounded-xl p-2 space-y-1 bg-slate-50/50">
             <div class="text-slate-400 text-center py-4">กรุณาอัปโหลดไฟล์ยอดขายและเลือกโครงการหลักก่อน</div>
@@ -1058,46 +1148,45 @@
         </div>
 
         <div class="flex justify-end">
-          <button type="button" onclick="confirmMergeProjects()" class="px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold rounded-lg shadow-sm transition-colors flex items-center gap-1.5">
+          <button type="button" onclick="confirmMergeProjects()" class="px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold rounded-xl shadow-xs transition-colors flex items-center gap-1.5">
             <span>🔗</span> บันทึกการรวมข้อมูลเข้าโครงการหลัก
           </button>
         </div>
 
-        <!-- รายการโครงการที่รวมไว้แล้ว -->
-        <div class="border-t border-slate-200 pt-4 space-y-2">
+        <div class="border-t border-slate-100 pt-4 space-y-2">
           <div class="flex justify-between items-center">
             <h4 class="font-bold text-slate-700">รายการจับคู่รวมโครงการที่ใช้งานอยู่:</h4>
             <button type="button" onclick="clearAllMergeRules()" class="text-[11px] text-rose-600 hover:underline">ล้างการรวมทั้งหมด</button>
           </div>
           <div id="activeMergeRulesContainer" class="space-y-2 max-h-40 overflow-y-auto custom-scrollbar">
-            <div class="text-slate-400 text-center py-3 bg-slate-50 rounded-lg border border-slate-100">ยังไม่มีการตั้งค่าการรวมโครงการ</div>
+            <div class="text-slate-400 text-center py-3 bg-slate-50 rounded-xl border border-slate-100">ยังไม่มีการตั้งค่าการรวมโครงการ</div>
           </div>
         </div>
       </div>
 
-      <div class="p-4 border-t border-slate-100 bg-slate-50 flex justify-end">
-        <button onclick="closeMergeProjectsModal()" class="px-5 py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-semibold rounded-lg transition-colors">
+      <div class="p-4 border-t border-slate-100 bg-slate-50/60 flex justify-end">
+        <button onclick="closeMergeProjectsModal()" class="px-5 py-2 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-semibold rounded-xl transition-colors">
           ปิดหน้าต่าง
         </button>
       </div>
     </div>
   </div>
 
-  <!-- Modal 8: Backup JSON Modal (เลือกหมวดหมู่ที่จะ Backup ได้) -->
-  <div id="backupJsonModal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
-    <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden border border-slate-100">
-      <div class="p-5 border-b border-slate-200 bg-slate-100/80 flex justify-between items-center">
-        <div class="flex items-center gap-2">
-          <span class="text-xl">💾</span>
+  <!-- Modal 8: Backup JSON Modal -->
+  <div id="backupJsonModal" class="fixed inset-0 bg-slate-900/50 modal-backdrop z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden border border-slate-200/80">
+      <div class="p-5 border-b border-slate-100 flex justify-between items-center">
+        <div class="flex items-center gap-2.5">
+          <span class="w-8 h-8 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center text-base">💾</span>
           <h3 class="text-base font-bold text-slate-900">สำรองข้อมูล (Backup JSON)</h3>
         </div>
-        <button onclick="closeBackupJsonModal()" class="text-slate-400 hover:text-slate-600 p-1 rounded-full">
+        <button onclick="closeBackupJsonModal()" class="text-slate-400 hover:text-slate-600 p-1.5 rounded-full hover:bg-slate-100 transition-colors">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
         </button>
       </div>
       <div class="p-5 space-y-3.5 text-xs">
-        <p class="text-slate-600 leading-relaxed">
-          เลือกหมวดข้อมูลจาก <strong>IndexedDB</strong> ที่ต้องการส่งออกเป็นไฟล์ <code>.json</code> เพื่อลดขนาดไฟล์และใช้กู้คืนเฉพาะส่วนได้ทันที
+        <p class="text-slate-500 leading-relaxed">
+          เลือกหมวดข้อมูลจาก <strong>IndexedDB</strong> ที่ต้องการส่งออกเป็นไฟล์ <code>.json</code> เพื่อสำรองและกู้คืนเฉพาะส่วนได้ทันที
         </p>
         <div class="flex justify-between items-center pb-1 border-b border-slate-100">
           <span class="font-bold text-slate-700">เลือกหมวดข้อมูลที่ต้องการ Backup:</span>
@@ -1108,42 +1197,42 @@
           </div>
         </div>
         <div id="backupCategoriesContainer" class="space-y-2 max-h-64 overflow-y-auto custom-scrollbar pr-0.5">
-          <label class="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 hover:bg-slate-100/80 border border-slate-200 cursor-pointer transition-colors">
+          <label class="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 hover:bg-slate-100/80 border border-slate-200/70 cursor-pointer transition-colors">
             <div class="flex items-center gap-2.5">
               <input type="checkbox" id="backupCatSales" class="backup-cat-checkbox rounded text-indigo-600 focus:ring-indigo-500 w-3.5 h-3.5">
               <span class="font-medium text-slate-800">📊 ไฟล์ยอดขายหลัก (Sales CSV)</span>
             </div>
             <span id="backupStatSales" class="text-[11px] font-bold text-slate-400">กำลังตรวจ...</span>
           </label>
-          <label class="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 hover:bg-slate-100/80 border border-slate-200 cursor-pointer transition-colors">
+          <label class="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 hover:bg-slate-100/80 border border-slate-200/70 cursor-pointer transition-colors">
             <div class="flex items-center gap-2.5">
               <input type="checkbox" id="backupCatDealer" class="backup-cat-checkbox rounded text-indigo-600 focus:ring-indigo-500 w-3.5 h-3.5">
               <span class="font-medium text-slate-800">🏬 ไฟล์ผู้แทนจำหน่าย (Dealer CSV)</span>
             </div>
             <span id="backupStatDealer" class="text-[11px] font-bold text-slate-400">กำลังตรวจ...</span>
           </label>
-          <label class="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 hover:bg-slate-100/80 border border-slate-200 cursor-pointer transition-colors">
+          <label class="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 hover:bg-slate-100/80 border border-slate-200/70 cursor-pointer transition-colors">
             <div class="flex items-center gap-2.5">
               <input type="checkbox" id="backupCatPrice" class="backup-cat-checkbox rounded text-indigo-600 focus:ring-indigo-500 w-3.5 h-3.5">
               <span class="font-medium text-slate-800">🏷️ ตารางราคาต่อหน่วย (Price CSV)</span>
             </div>
             <span id="backupStatPrice" class="text-[11px] font-bold text-slate-400">กำลังตรวจ...</span>
           </label>
-          <label class="flex items-center justify-between p-2.5 rounded-xl bg-sky-50/60 hover:bg-sky-50 border border-sky-200 cursor-pointer transition-colors">
+          <label class="flex items-center justify-between p-2.5 rounded-xl bg-sky-50/50 hover:bg-sky-50 border border-sky-200/70 cursor-pointer transition-colors">
             <div class="flex items-center gap-2.5">
               <input type="checkbox" id="backupCatSiteVisits" class="backup-cat-checkbox rounded text-sky-600 focus:ring-sky-500 w-3.5 h-3.5">
               <span class="font-medium text-sky-950">📸 รายงานและรูปภาพ Site Visit</span>
             </div>
             <span id="backupStatSiteVisits" class="text-[11px] font-bold text-sky-700">กำลังตรวจ...</span>
           </label>
-          <label class="flex items-center justify-between p-2.5 rounded-xl bg-teal-50/60 hover:bg-teal-50 border border-teal-200 cursor-pointer transition-colors">
+          <label class="flex items-center justify-between p-2.5 rounded-xl bg-teal-50/50 hover:bg-teal-50 border border-teal-200/70 cursor-pointer transition-colors">
             <div class="flex items-center gap-2.5">
               <input type="checkbox" id="backupCatMergeRules" class="backup-cat-checkbox rounded text-teal-600 focus:ring-teal-500 w-3.5 h-3.5">
               <span class="font-medium text-teal-950">🔗 กฎการรวมข้อมูลโครงการ</span>
             </div>
             <span id="backupStatMergeRules" class="text-[11px] font-bold text-teal-700">กำลังตรวจ...</span>
           </label>
-          <label class="flex items-center justify-between p-2.5 rounded-xl bg-purple-50/50 hover:bg-purple-50 border border-purple-200 cursor-pointer transition-colors">
+          <label class="flex items-center justify-between p-2.5 rounded-xl bg-purple-50/40 hover:bg-purple-50 border border-purple-200/70 cursor-pointer transition-colors">
             <div class="flex items-center gap-2.5">
               <input type="checkbox" id="backupCatApiKey" class="rounded text-purple-600 focus:ring-purple-500 w-3.5 h-3.5">
               <span class="font-medium text-purple-950">🔑 Gemini API Key</span>
@@ -1152,52 +1241,48 @@
           </label>
         </div>
       </div>
-      <div class="p-4 border-t border-slate-100 bg-slate-50 flex justify-end gap-2">
-        <button onclick="closeBackupJsonModal()" class="px-4 py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-semibold rounded-lg transition-colors">
+      <div class="p-4 border-t border-slate-100 bg-slate-50/60 flex justify-end gap-2">
+        <button onclick="closeBackupJsonModal()" class="px-4 py-2 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-semibold rounded-xl transition-colors">
           ยกเลิก
         </button>
-        <button onclick="executeBackupJsonDownload()" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-lg shadow-sm transition-colors flex items-center gap-1.5">
+        <button onclick="executeBackupJsonDownload()" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-xl shadow-xs transition-colors flex items-center gap-1.5">
           <span>💾</span> ดาวน์โหลดไฟล์ Backup (.json)
         </button>
       </div>
     </div>
   </div>
 
-  <!-- Modal 9: Weekly Site Update Select & Export Excel Modal (ตารางพักรายการเตรียม Export + AI สรุปรวม/แยกโครงการ + Sticky Footer) -->
-  <div id="weeklySelectExportModal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 hidden flex items-center justify-center p-2 sm:p-4">
-    <div class="bg-white rounded-2xl shadow-2xl max-w-4xl w-full max-h-[92vh] flex flex-col overflow-hidden border border-slate-100">
-      <!-- Header -->
-      <div class="p-4 sm:p-5 border-b border-indigo-100 bg-indigo-50/80 flex justify-between items-center shrink-0">
-        <div class="flex items-center gap-2">
-          <span class="text-xl">📋</span>
+  <!-- Modal 9: Weekly Site Update Select & Export Excel Modal -->
+  <div id="weeklySelectExportModal" class="fixed inset-0 bg-slate-900/50 modal-backdrop z-50 hidden flex items-center justify-center p-2 sm:p-4">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-4xl w-full max-h-[92vh] flex flex-col overflow-hidden border border-slate-200/80">
+      <div class="p-4 sm:p-5 border-b border-slate-100 flex justify-between items-center shrink-0">
+        <div class="flex items-center gap-2.5">
+          <span class="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center text-lg">📋</span>
           <div>
-            <h3 class="text-sm sm:text-base font-bold text-indigo-950">Export รายงาน Updated Site Weekly (.xlsx)</h3>
-            <p class="text-[11px] sm:text-xs text-indigo-700">สรุปด้วย AI หรือเลือกงานเพิ่มลง "ตารางเตรียม Export" เพื่อรวมทุกโครงการส่งออกเป็นไฟล์ Excel 3 คอลัมน์เดียว</p>
+            <h3 class="text-sm sm:text-base font-bold text-slate-900">Export รายงาน Updated Site Weekly (.xlsx)</h3>
+            <p class="text-[11px] sm:text-xs text-slate-400">สรุปด้วย AI หรือเลือกงานเพิ่มลง "ตารางเตรียม Export" เพื่อรวมส่งออกเป็น Excel 3 คอลัมน์</p>
           </div>
         </div>
-        <button onclick="closeWeeklySelectExportModal()" class="text-slate-400 hover:text-slate-600 p-1 rounded-full">
+        <button onclick="closeWeeklySelectExportModal()" class="text-slate-400 hover:text-slate-600 p-1.5 rounded-full hover:bg-slate-100 transition-colors">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
         </button>
       </div>
 
-      <!-- Body -->
       <div class="p-4 sm:p-5 overflow-y-auto space-y-4 custom-scrollbar text-xs flex-1">
-        <!-- ขั้นตอนที่ 1: เลือกรายการรายงานหน้างาน -->
         <div class="space-y-2.5">
           <div class="flex flex-col sm:flex-row justify-between items-stretch sm:items-center gap-2 pb-2 border-b border-slate-100">
             <div class="flex flex-wrap items-center gap-2">
               <span class="font-bold text-slate-800">1. เลือกงานที่ต้องการ:</span>
               <input type="text" id="weeklyExportSearchInput" oninput="renderWeeklyExportItemsList()" placeholder="ค้นหาชื่อโครงการ, วันที่ หรือข้อความ..."
-                     class="text-xs px-3 py-1.5 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-400 bg-white w-full sm:w-52">
-              
-              <!-- Multi-Select Month Filter ภายใน Modal -->
+                     class="text-xs px-3 py-1.5 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-400/30 bg-white w-full sm:w-52">
+
               <div class="relative">
-                <button id="weeklyModalMonthDropdownBtn" type="button" class="inline-flex items-center gap-1.5 bg-sky-50 hover:bg-sky-100 text-sky-900 border border-sky-200 text-xs font-semibold px-2.5 py-1.5 rounded-lg shadow-sm transition-all">
+                <button id="weeklyModalMonthDropdownBtn" type="button" class="inline-flex items-center gap-1.5 bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-semibold px-2.5 py-1.5 rounded-xl transition-all">
                   <span>📅</span>
                   <span id="weeklyModalMonthDropdownLabel">เลือกเดือนทั้งหมด</span>
-                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+                  <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
                 </button>
-                <div id="weeklyModalMonthDropdownMenu" class="hidden absolute left-0 mt-2 w-60 bg-white border border-slate-200 rounded-xl shadow-xl z-50 p-3 space-y-2">
+                <div id="weeklyModalMonthDropdownMenu" class="dropdown-panel hidden absolute left-0 mt-2 w-60 bg-white border border-slate-200 rounded-2xl shadow-xl z-50 p-3 space-y-2">
                   <div class="flex justify-between items-center pb-2 border-b border-slate-100">
                     <span class="text-xs font-bold text-slate-700">เลือกเดือน (1 หรือหลายเดือน)</span>
                     <div class="flex gap-2">
@@ -1212,34 +1297,31 @@
             </div>
 
             <div class="flex items-center justify-between sm:justify-end gap-2">
-              <span id="weeklyExportSelectedCount" class="text-[11px] font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-md">เลือก 0 รายการ</span>
+              <span id="weeklyExportSelectedCount" class="text-[11px] font-bold text-indigo-700 bg-indigo-50 px-2.5 py-0.5 rounded-full">เลือก 0 รายการ</span>
               <button type="button" onclick="toggleAllWeeklyExportItems(true)" class="text-[11px] text-indigo-600 hover:underline font-semibold">เลือกทั้งหมด</button>
               <span class="text-slate-300">|</span>
               <button type="button" onclick="toggleAllWeeklyExportItems(false)" class="text-[11px] text-slate-500 hover:underline">ล้างการเลือก</button>
             </div>
           </div>
 
-          <!-- รายการกล่องรายงานให้เลือก -->
           <div id="weeklyExportItemsList" class="space-y-2 max-h-48 overflow-y-auto custom-scrollbar pr-0.5">
             <div class="text-slate-400 text-center py-6">กำลังโหลดรายการรายงานหน้างาน...</div>
           </div>
 
-          <!-- แถบปุ่มดำเนินการกับรายการที่ติ๊กเลือก -->
           <div class="flex flex-wrap items-center gap-2 pt-1">
-            <button id="aiSummarizeWeeklyBtn" type="button" onclick="summarizeSelectedWeeklyWithAI('single')" class="px-3 py-1.5 bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold rounded-lg shadow-sm transition-colors flex items-center gap-1.5">
+            <button id="aiSummarizeWeeklyBtn" type="button" onclick="summarizeSelectedWeeklyWithAI('single')" class="px-3.5 py-1.5 bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold rounded-xl shadow-xs transition-colors flex items-center gap-1.5">
               <span>🤖</span> <span>ให้ AI สรุปรวมเป็น 1 แถว</span>
             </button>
-            <button id="aiSummarizeByProjectBtn" type="button" onclick="summarizeSelectedWeeklyWithAI('by_project')" class="px-3 py-1.5 bg-fuchsia-600 hover:bg-fuchsia-700 text-white text-xs font-semibold rounded-lg shadow-sm transition-colors flex items-center gap-1.5">
+            <button id="aiSummarizeByProjectBtn" type="button" onclick="summarizeSelectedWeeklyWithAI('by_project')" class="px-3.5 py-1.5 bg-fuchsia-600 hover:bg-fuchsia-700 text-white text-xs font-semibold rounded-xl shadow-xs transition-colors flex items-center gap-1.5">
               <span>🏢</span> <span>ให้ AI สรุปแยกตามรายโครงการ</span>
             </button>
-            <button type="button" onclick="addSelectedItemsRawToStaging()" class="px-3 py-1.5 bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold rounded-lg shadow-sm transition-colors flex items-center gap-1.5">
+            <button type="button" onclick="addSelectedItemsRawToStaging()" class="px-3.5 py-1.5 bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold rounded-xl shadow-xs transition-colors flex items-center gap-1.5">
               <span>➕</span> <span>เพิ่มงานที่เลือกลงตาราง (แยกแถว)</span>
             </button>
           </div>
         </div>
 
-        <!-- กล่องพรีวิวและแก้ไขผลลัพธ์จาก AI (gemini-3.5-flash-lite) ก่อนเพิ่มลงตารางเตรียม Export -->
-        <div id="weeklyAiSummaryPreviewBox" class="hidden p-4 rounded-xl bg-purple-50/80 border border-purple-200 space-y-3">
+        <div id="weeklyAiSummaryPreviewBox" class="hidden p-4 rounded-2xl bg-purple-50/70 border border-purple-200 space-y-3">
           <div class="flex flex-wrap justify-between items-center gap-2">
             <span class="font-bold text-purple-950 flex items-center gap-1.5">
               <span>✨</span> <span id="weeklyAiPreviewTitle">ผลสรุปจาก AI (gemini-3.5-flash-lite) — แก้ไขข้อความก่อนเพิ่มลงตารางได้</span>
@@ -1248,24 +1330,23 @@
           </div>
           <div id="aiWeeklyPreviewRowsContainer" class="space-y-3 max-h-56 overflow-y-auto custom-scrollbar pr-1"></div>
           <div class="flex justify-end pt-1 border-t border-purple-200/70">
-            <button type="button" onclick="commitAiPreviewToStaging()" class="px-4 py-2 bg-purple-700 hover:bg-purple-800 text-white text-xs font-semibold rounded-lg shadow-sm transition-colors flex items-center gap-1.5">
+            <button type="button" onclick="commitAiPreviewToStaging()" class="px-4 py-2 bg-purple-700 hover:bg-purple-800 text-white text-xs font-semibold rounded-xl shadow-xs transition-colors flex items-center gap-1.5">
               <span>✅</span> <span>เพิ่มผลสรุป AI นี้ลงตารางเตรียม Export</span>
             </button>
           </div>
         </div>
 
-        <!-- ขั้นตอนที่ 2: ตารางพักรายการเตรียม Export (Export Staging Table) -->
-        <div id="weeklyStagingSection" class="border border-emerald-200 rounded-xl overflow-hidden bg-emerald-50/30">
-          <div class="px-4 py-2.5 bg-emerald-50 border-b border-emerald-200 flex flex-wrap justify-between items-center gap-2">
+        <div id="weeklyStagingSection" class="border border-emerald-200/80 rounded-2xl overflow-hidden bg-emerald-50/20">
+          <div class="px-4 py-2.5 bg-emerald-50/60 border-b border-emerald-200/70 flex flex-wrap justify-between items-center gap-2">
             <div class="flex items-center gap-2">
-              <span class="font-bold text-emerald-950">2. ตารางเตรียม Export (รวมผลสรุป AI และงานอื่นๆ ในไฟล์เดียว):</span>
+              <span class="font-bold text-emerald-950">2. ตารางเตรียม Export:</span>
               <span id="weeklyStagingCountBadge" class="bg-emerald-600 text-white text-[11px] font-bold px-2 py-0.5 rounded-full">0 แถว</span>
             </div>
             <button type="button" onclick="clearWeeklyStagingTable()" class="text-[11px] text-rose-600 hover:underline font-semibold">ล้างตารางทั้งหมด</button>
           </div>
           <div class="overflow-x-auto custom-scrollbar max-h-56 bg-white">
             <table class="w-full text-left text-xs border-collapse">
-              <thead class="bg-slate-100 text-slate-700 font-semibold border-b border-slate-200 sticky top-0 z-10">
+              <thead class="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200 sticky top-0 z-10">
                 <tr>
                   <th class="py-2 px-3 w-1/4">1. ชื่อโครงการ</th>
                   <th class="py-2 px-3 w-1/3">2. สรุปการทำงานอาทิตย์ที่ผ่านมา</th>
@@ -1283,16 +1364,15 @@
         </div>
       </div>
 
-      <!-- Sticky Footer (ปุ่ม Export หลักอยู่ด้านล่างสุดตลอดเวลา ไม่ต้องเลื่อนหา) -->
-      <div class="p-3.5 sm:p-4 border-t border-slate-200 bg-slate-50 flex flex-wrap justify-between items-center gap-2 shrink-0">
+      <div class="p-3.5 sm:p-4 border-t border-slate-100 bg-slate-50/60 flex flex-wrap justify-between items-center gap-2 shrink-0">
         <span id="weeklyFooterReadyHint" class="text-[11px] text-slate-600 font-medium">
           พร้อมส่งออก Excel 3 คอลัมน์: <strong class="text-emerald-700">0 แถว</strong>
         </span>
         <div class="flex items-center gap-2 ml-auto">
-          <button onclick="closeWeeklySelectExportModal()" class="px-4 py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-semibold rounded-lg transition-colors">
+          <button onclick="closeWeeklySelectExportModal()" class="px-4 py-2 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-semibold rounded-xl transition-colors">
             ปิดหน้าต่าง
           </button>
-          <button id="mainExportWeeklyExcelBtn" type="button" onclick="executeWeeklyStagingExcelExport()" class="px-4 sm:px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg shadow-sm transition-colors flex items-center gap-1.5">
+          <button id="mainExportWeeklyExcelBtn" type="button" onclick="executeWeeklyStagingExcelExport()" class="px-4 sm:px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-xl shadow-xs transition-colors flex items-center gap-1.5">
             <span>📥</span> <span>Export Excel ทั้งหมด (<span id="weeklyFooterExportCount">0</span> แถว)</span>
           </button>
         </div>
@@ -1300,28 +1380,27 @@
     </div>
   </div>
 
-  <!-- Modal 10: PowerPoint Export Modal (เลือก 1 หรือหลายโครงการ + แยก Site Report และกราฟ/ตารางคาดการณ์ + AI สรุปรวมรายโครงการ + หน้าสรุป One Page) -->
-  <div id="pptxExportModal" onclick="if(event.target === this) closePptxExportModal()" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 hidden flex items-center justify-center p-2 sm:p-4">
-    <div class="bg-white rounded-2xl shadow-2xl max-w-2xl w-full max-h-[92vh] flex flex-col overflow-hidden border border-slate-100">
-      <div class="p-4 sm:p-5 border-b border-orange-100 bg-orange-50/80 flex justify-between items-center shrink-0">
+  <!-- Modal 10: PowerPoint Export Modal -->
+  <div id="pptxExportModal" onclick="if(event.target === this) closePptxExportModal()" class="fixed inset-0 bg-slate-900/50 modal-backdrop z-50 hidden flex items-center justify-center p-2 sm:p-4">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-2xl w-full max-h-[92vh] flex flex-col overflow-hidden border border-slate-200/80">
+      <div class="p-4 sm:p-5 border-b border-slate-100 flex justify-between items-center shrink-0">
         <div class="flex items-center gap-2.5">
-          <span class="text-2xl">📽️</span>
+          <span class="w-9 h-9 rounded-xl bg-orange-50 text-orange-600 flex items-center justify-center text-lg">📽️</span>
           <div>
-            <h3 class="text-base font-bold text-orange-950">ส่งออกรายงาน PowerPoint (.pptx)</h3>
-            <p class="text-xs text-orange-700">เลือก 1 โครงการ หลายโครงการ หรือทั้งหมด แล้วเลือกแยก Site Report และกราฟ/ตารางคาดการณ์</p>
+            <h3 class="text-base font-bold text-slate-900">ส่งออกรายงาน PowerPoint (.pptx)</h3>
+            <p class="text-xs text-slate-400">เลือก 1 โครงการ หลายโครงการ หรือทั้งหมด แล้วเลือกแยก Site Report และกราฟ/ตารางคาดการณ์</p>
           </div>
         </div>
-        <button onclick="closePptxExportModal()" class="text-slate-400 hover:text-slate-600 p-1 rounded-full">
+        <button onclick="closePptxExportModal()" class="text-slate-400 hover:text-slate-600 p-1.5 rounded-full hover:bg-slate-100 transition-colors">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
         </button>
       </div>
 
       <div class="p-4 sm:p-5 overflow-y-auto space-y-4 custom-scrollbar text-xs flex-1">
-        <!-- ขั้นตอนที่ 1: เลือกโครงการแบบ Multi-Select -->
-        <div class="p-3.5 rounded-xl bg-orange-50/40 border border-orange-200 space-y-2.5">
+        <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2.5">
           <div class="flex flex-col sm:flex-row justify-between items-stretch sm:items-center gap-2">
             <div class="flex items-center gap-2">
-              <span class="font-bold text-orange-950">1. เลือกโครงการที่ต้องการ Export:</span>
+              <span class="font-bold text-slate-800">1. เลือกโครงการที่ต้องการ Export:</span>
               <span id="pptxSelectedProjectsCountBadge" class="bg-orange-600 text-white text-[10px] font-bold px-2 py-0.5 rounded-full">เลือก 0 โครงการ</span>
             </div>
             <div class="flex items-center gap-2">
@@ -1333,15 +1412,14 @@
 
           <input type="text" id="pptxProjectSearchInput" oninput="renderPptxProjectCheckboxes()"
                  placeholder="ค้นหาชื่อโครงการ หรือ รหัสโครงการ..."
-                 class="w-full px-3 py-1.5 border border-orange-200 rounded-lg bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-orange-400">
+                 class="w-full px-3 py-2 border border-slate-200 rounded-xl bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-orange-400/30">
 
-          <div id="pptxProjectCheckboxList" class="max-h-40 overflow-y-auto custom-scrollbar bg-white border border-orange-100 rounded-xl p-2 space-y-1">
+          <div id="pptxProjectCheckboxList" class="max-h-40 overflow-y-auto custom-scrollbar bg-white border border-slate-200/70 rounded-xl p-2 space-y-1">
             <div class="text-slate-400 text-center py-4">กำลังโหลดรายการโครงการ...</div>
           </div>
         </div>
 
-        <!-- สรุปขอบเขตข้อมูลที่กำลังจะ Export -->
-        <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">
+        <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/70 space-y-1.5">
           <div class="flex justify-between items-start gap-2">
             <span class="text-slate-500 font-medium shrink-0">ขอบเขตโครงการที่เลือก:</span>
             <span id="pptxScopeProjectLabel" class="font-bold text-indigo-700 text-right">โครงการทั้งหมด</span>
@@ -1356,126 +1434,98 @@
           </div>
         </div>
 
-        <!-- ตัวเลือกเสริมสำหรับสไลด์ Site Report -->
         <div class="space-y-2.5">
-          <!-- ตัวเลือก: เพิ่มหน้าสรุปรวม Site Visit ทั้งหมดใน 1 หน้า (Executive One-Page Summary) -->
-          <div class="p-3.5 rounded-xl bg-sky-50/70 border border-sky-200">
+          <div class="p-3.5 rounded-2xl bg-sky-50/50 border border-sky-200/70">
             <label class="flex items-start gap-2.5 cursor-pointer">
               <input type="checkbox" id="pptxIncludeSiteOnePageSummaryCheckbox" checked onchange="updatePptxExportPreviewStats()"
                      class="mt-0.5 rounded text-sky-600 focus:ring-sky-500 w-4 h-4 shrink-0">
               <div class="space-y-0.5">
-                <div class="font-bold text-sky-950 flex items-center gap-1.5">
-                  <span>📄 เพิ่มหน้าสรุปรวม Site Visit ทั้งหมดเป็น One Page (+1 สไลด์)</span>
-                </div>
-                <p class="text-[11px] text-sky-800 leading-relaxed">
-                  แทรกหน้าสรุปภาพรวม Site Visit ทุกโครงการที่เลือกไว้ใน 1 หน้าสไลด์ (3 การ์ด KPI หลัก + ตารางสินค้าที่เกี่ยวข้องและสาระสำคัญรายโครงการ + ภาพถ่ายหน้างานไฮไลต์ด้านขวา) ก่อนเข้าสู่หน้ารายละเอียดรายโครงการ
+                <div class="font-bold text-sky-950">📄 เพิ่มหน้าสรุปรวม Site Visit ทั้งหมดเป็น One Page (+1 สไลด์)</div>
+                <p class="text-[11px] text-sky-800/80 leading-relaxed">
+                  แทรกหน้าสรุปภาพรวม Site Visit ทุกโครงการที่เลือกไว้ใน 1 หน้าสไลด์ก่อนเข้าสู่หน้ารายละเอียด
                 </p>
               </div>
             </label>
           </div>
 
-          <!-- ตัวเลือกเสริม: ให้ AI สรุปรวม Site Report รายโครงการให้เหลือ 1 หน้าสไลด์ -->
-          <div class="p-3.5 rounded-xl bg-purple-50/70 border border-purple-200">
+          <div class="p-3.5 rounded-2xl bg-purple-50/50 border border-purple-200/70">
             <label class="flex items-start gap-2.5 cursor-pointer">
               <input type="checkbox" id="pptxAiSummarizeSiteReportCheckbox" onchange="updatePptxExportPreviewStats()"
                      class="mt-0.5 rounded text-purple-600 focus:ring-purple-500 w-4 h-4 shrink-0">
               <div class="space-y-0.5">
-                <div class="font-bold text-purple-950 flex items-center gap-1.5">
-                  <span>✨ ให้ AI สรุปรวม Site Report รายโครงการ (1 โครงการ = 1 สไลด์)</span>
-                </div>
-                <p class="text-[11px] text-purple-800 leading-relaxed">
-                  หากโครงการใดมีรายงานหน้างานหลายรายการ ระบบจะใช้โมเดล <strong>gemini-3.5-flash-lite</strong> สังเคราะห์รวมเป็น 1 หน้าสไลด์พร้อมรวบรวมรูปถ่าย (ทำเฉพาะในไฟล์ PowerPoint ไม่แก้ไขข้อมูลต้นฉบับในแอป)
+                <div class="font-bold text-purple-950">✨ ให้ AI สรุปรวม Site Report รายโครงการ (1 โครงการ = 1 สไลด์)</div>
+                <p class="text-[11px] text-purple-800/80 leading-relaxed">
+                  ใช้โมเดล <strong>gemini-3.5-flash-lite</strong> สังเคราะห์รวมรายงานหลายสัปดาห์เป็น 1 หน้าสไลด์ (ไม่แก้ไขข้อมูลต้นฉบับในแอป)
                 </p>
               </div>
             </label>
           </div>
         </div>
 
-        <!-- ตัวเลือกปุ่มส่งออก 4 รูปแบบ -->
-        <div class="space-y-1.5">
+        <div class="space-y-2">
           <div class="font-bold text-slate-800">2. เลือกรูปแบบการส่งออกไฟล์ PowerPoint (.pptx):</div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <!-- ตัวเลือกที่ 1: แยกไฟล์เด็ดขาดเป็น 2 ไฟล์ -->
             <button type="button" onclick="executePptxExport('separate_files')"
-                    class="pptx-export-action-btn p-3.5 rounded-xl border-2 border-orange-300 bg-orange-50/60 hover:bg-orange-100/80 text-left transition-all flex flex-col justify-between gap-1.5 shadow-sm">
+                    class="pptx-export-action-btn p-3.5 rounded-2xl border-2 border-orange-300 bg-orange-50/50 hover:bg-orange-100/70 text-left transition-all flex flex-col justify-between gap-1.5">
               <div class="flex items-center justify-between">
                 <span class="font-bold text-orange-950 text-sm flex items-center gap-1.5"><span>🗂️</span> แยกเป็น 2 ไฟล์ (.pptx)</span>
-                <span class="bg-orange-600 text-white text-[10px] px-1.5 py-0.5 rounded font-bold">แนะนำ</span>
+                <span class="bg-orange-600 text-white text-[10px] px-1.5 py-0.5 rounded-full font-bold">แนะนำ</span>
               </div>
-              <p class="text-[11px] text-orange-800 leading-relaxed">
-                ดาวน์โหลดแยก 2 ไฟล์อิสระ: ไฟล์ <strong>Site Report</strong> 1 ไฟล์ และไฟล์ <strong>กราฟ, ตาราง Matrix & KPI</strong> 1 ไฟล์
-              </p>
+              <p class="text-[11px] text-orange-800/80 leading-relaxed">ดาวน์โหลดแยกไฟล์ Site Report 1 ไฟล์ และไฟล์ กราฟ/Matrix/KPI 1 ไฟล์</p>
             </button>
 
-            <!-- ตัวเลือกที่ 2: เฉพาะ Site Report -->
             <button type="button" onclick="executePptxExport('site_only')"
-                    class="pptx-export-action-btn p-3.5 rounded-xl border border-sky-200 bg-sky-50/50 hover:bg-sky-100/70 text-left transition-all flex flex-col justify-between gap-1.5">
-              <div class="flex items-center justify-between">
-                <span class="font-bold text-sky-950 text-sm flex items-center gap-1.5"><span>📸</span> เฉพาะ Site Report</span>
-              </div>
-              <p class="text-[11px] text-sky-800 leading-relaxed">
-                สไลด์รายงานหน้างาน ความคืบหน้า แผนเรียกสินค้า ปัญหา/ความเสี่ยง และรูปถ่ายหน้างาน
-              </p>
+                    class="pptx-export-action-btn p-3.5 rounded-2xl border border-slate-200 bg-white hover:bg-sky-50/50 text-left transition-all flex flex-col justify-between gap-1.5">
+              <span class="font-bold text-slate-900 text-sm flex items-center gap-1.5"><span>📸</span> เฉพาะ Site Report</span>
+              <p class="text-[11px] text-slate-500 leading-relaxed">สไลด์รายงานหน้างาน ความคืบหน้า แผนเรียกสินค้า และรูปถ่าย</p>
             </button>
 
-            <!-- ตัวเลือกที่ 3: เฉพาะกราฟวิเคราะห์ ตารางคาดการณ์ และ KPI อื่นๆ -->
             <button type="button" onclick="executePptxExport('charts_only')"
-                    class="pptx-export-action-btn p-3.5 rounded-xl border border-indigo-200 bg-indigo-50/50 hover:bg-indigo-100/70 text-left transition-all flex flex-col justify-between gap-1.5">
-              <div class="flex items-center justify-between">
-                <span class="font-bold text-indigo-950 text-sm flex items-center gap-1.5"><span>📊</span> เฉพาะกราฟ ตารางคาดการณ์ & KPI</span>
-              </div>
-              <p class="text-[11px] text-indigo-800 leading-relaxed">
-                สไลด์สรุป KPI, กราฟ Ropp vs Dealer Actual, กราฟ Sales Forecast และตาราง Matrix คาดการณ์ยอดขาย
-              </p>
+                    class="pptx-export-action-btn p-3.5 rounded-2xl border border-slate-200 bg-white hover:bg-indigo-50/50 text-left transition-all flex flex-col justify-between gap-1.5">
+              <span class="font-bold text-slate-900 text-sm flex items-center gap-1.5"><span>📊</span> เฉพาะกราฟ ตารางคาดการณ์ &amp; KPI</span>
+              <p class="text-[11px] text-slate-500 leading-relaxed">สไลด์สรุป KPI, กราฟ Dealer Actual, Forecast และตาราง Matrix</p>
             </button>
 
-            <!-- ตัวเลือกที่ 4: รวมทั้งหมดใน 1 ไฟล์ (คั่นหมวดชัดเจน) -->
             <button type="button" onclick="executePptxExport('combined')"
-                    class="pptx-export-action-btn p-3.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-left transition-all flex flex-col justify-between gap-1.5">
-              <div class="flex items-center justify-between">
-                <span class="font-bold text-slate-900 text-sm flex items-center gap-1.5"><span>📑</span> รวมทั้ง 2 ส่วนใน 1 ไฟล์</span>
-              </div>
-              <p class="text-[11px] text-slate-600 leading-relaxed">
-                รวมสไลด์ทั้งหมดไว้ในไฟล์เดียว โดยคั่นหน้าแบ่งหมวด Section 01 (กราฟ/ตาราง/KPI) และ Section 02 (Site Report)
-              </p>
+                    class="pptx-export-action-btn p-3.5 rounded-2xl border border-slate-200 bg-white hover:bg-slate-50 text-left transition-all flex flex-col justify-between gap-1.5">
+              <span class="font-bold text-slate-900 text-sm flex items-center gap-1.5"><span>📑</span> รวมทั้ง 2 ส่วนใน 1 ไฟล์</span>
+              <p class="text-[11px] text-slate-500 leading-relaxed">รวมสไลด์ทั้งหมดไว้ในไฟล์เดียว โดยคั่นหน้าแบ่งหมวด Section 01 และ 02</p>
             </button>
           </div>
         </div>
 
-        <!-- แสดงสถานะระหว่างสร้างไฟล์ PowerPoint -->
-        <div id="pptxExportProgressBox" class="hidden p-3 rounded-xl bg-orange-50 border border-orange-200 text-orange-900 flex items-center gap-2 font-semibold">
+        <div id="pptxExportProgressBox" class="hidden p-3.5 rounded-xl bg-orange-50 border border-orange-200 text-orange-900 flex items-center gap-2 font-semibold">
           <svg class="animate-spin h-4 w-4 text-orange-600 shrink-0" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path></svg>
           <span id="pptxExportProgressText">กำลังสร้างไฟล์ PowerPoint...</span>
         </div>
       </div>
 
-      <div class="p-4 border-t border-slate-100 bg-slate-50 flex justify-end shrink-0">
-        <button onclick="closePptxExportModal()" class="px-4 py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-semibold rounded-lg transition-colors">
+      <div class="p-4 border-t border-slate-100 bg-slate-50/60 flex justify-end shrink-0">
+        <button onclick="closePptxExportModal()" class="px-4 py-2 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-semibold rounded-xl transition-colors">
           ปิดหน้าต่าง
         </button>
       </div>
     </div>
   </div>
 
-  <!-- Modal 11: Compress Existing Photos Modal (บีบอัดย่อขนาดรูปภาพที่เคยอัปโหลดไปแล้ว ≤ 50 KB / ≤ 10 KB) -->
-  <div id="compressPhotosModal" onclick="if(event.target === this) closeCompressExistingPhotosModal()" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
-    <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden border border-slate-100">
-      <div class="p-5 border-b border-amber-100 bg-amber-50/80 flex justify-between items-center">
-        <div class="flex items-center gap-2">
-          <span class="text-xl">🗜️</span>
+  <!-- Modal 11: Compress Existing Photos Modal -->
+  <div id="compressPhotosModal" onclick="if(event.target === this) closeCompressExistingPhotosModal()" class="fixed inset-0 bg-slate-900/50 modal-backdrop z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden border border-slate-200/80">
+      <div class="p-5 border-b border-slate-100 flex justify-between items-center">
+        <div class="flex items-center gap-2.5">
+          <span class="w-9 h-9 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center text-lg">🗜️</span>
           <div>
-            <h3 class="text-base font-bold text-amber-950">บีบอัดย่อขนาดรูปภาพเดิมในระบบ</h3>
-            <p class="text-xs text-amber-700">ลดขนาดพื้นที่จัดเก็บใน IndexedDB และไฟล์ Backup JSON</p>
+            <h3 class="text-base font-bold text-slate-900">บีบอัดย่อขนาดรูปภาพเดิมในระบบ</h3>
+            <p class="text-xs text-slate-400">ลดขนาดพื้นที่จัดเก็บใน IndexedDB และไฟล์ Backup JSON</p>
           </div>
         </div>
-        <button onclick="closeCompressExistingPhotosModal()" class="text-slate-400 hover:text-slate-600 p-1 rounded-full">
+        <button onclick="closeCompressExistingPhotosModal()" class="text-slate-400 hover:text-slate-600 p-1.5 rounded-full hover:bg-slate-100 transition-colors">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
         </button>
       </div>
 
       <div class="p-5 space-y-4 text-xs">
-        <!-- สถิติรูปภาพปัจจุบัน -->
-        <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">
+        <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200/70 space-y-1.5">
           <div class="flex justify-between items-center">
             <span class="text-slate-500 font-medium">จำนวนรูปภาพทั้งหมดในระบบ:</span>
             <span id="compressTotalPhotosStat" class="font-bold text-slate-800">0 รูป</span>
@@ -1486,16 +1536,14 @@
           </div>
         </div>
 
-        <!-- เลือกขอบเขตการย่อรูป -->
         <div class="space-y-1.5">
           <label class="block font-bold text-slate-700">1. ขอบเขตข้อมูลที่ต้องการย่อขนาด:</label>
-          <select id="compressScopeSelect" onchange="updateCompressPhotosModalStats()" class="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-slate-800 font-medium focus:outline-none focus:ring-2 focus:ring-amber-500">
+          <select id="compressScopeSelect" onchange="updateCompressPhotosModalStats()" class="w-full px-3.5 py-2 border border-slate-200 rounded-xl bg-white text-slate-800 font-medium focus:outline-none focus:ring-2 focus:ring-amber-500/30">
             <option value="all">ทุกรูปภาพทั้งหมดในระบบ (All Projects)</option>
             <option value="current_project">เฉพาะโครงการที่เลือกอยู่ด้านบน</option>
           </select>
         </div>
 
-        <!-- เลือกระดับขนาดไฟล์สูงสุด 2 แบบ -->
         <div class="space-y-2">
           <label class="block font-bold text-slate-700">2. เลือกขนาดไฟล์สูงสุดต่อรูป (2 ระดับ):</label>
           <div class="grid grid-cols-2 gap-2.5">
@@ -1503,7 +1551,7 @@
               <input type="radio" name="compressTargetKB" value="50" checked class="mt-0.5 text-amber-600 focus:ring-amber-500">
               <div>
                 <div class="font-bold text-amber-950 text-sm">ไม่เกิน 50 KB</div>
-                <div class="text-[11px] text-amber-800 mt-0.5 leading-snug">สมดุล ชัดเจน อ่านรายละเอียดบนสไลด์ได้ดี</div>
+                <div class="text-[11px] text-amber-800/80 mt-0.5 leading-snug">สมดุล ชัดเจน อ่านรายละเอียดได้ดี</div>
               </div>
             </label>
 
@@ -1511,13 +1559,12 @@
               <input type="radio" name="compressTargetKB" value="10" class="mt-0.5 text-rose-600 focus:ring-rose-500">
               <div>
                 <div class="font-bold text-slate-900 text-sm">ไม่เกิน 10 KB</div>
-                <div class="text-[11px] text-slate-600 mt-0.5 leading-snug">ประหยัดพื้นที่สูงสุด ไฟล์เล็กมาก</div>
+                <div class="text-[11px] text-slate-500 mt-0.5 leading-snug">ประหยัดพื้นที่สูงสุด ไฟล์เล็กมาก</div>
               </div>
             </label>
           </div>
         </div>
 
-        <!-- Progress Bar ระหว่างย่อรูป -->
         <div id="compressProgressContainer" class="hidden p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 space-y-2">
           <div class="flex justify-between items-center font-semibold">
             <span id="compressProgressText">กำลังบีบอัดรูปภาพ...</span>
@@ -1529,18 +1576,88 @@
         </div>
       </div>
 
-      <div class="p-4 border-t border-slate-100 bg-slate-50 flex justify-end gap-2">
-        <button type="button" onclick="closeCompressExistingPhotosModal()" class="px-4 py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-semibold rounded-lg transition-colors">
+      <div class="p-4 border-t border-slate-100 bg-slate-50/60 flex justify-end gap-2">
+        <button type="button" onclick="closeCompressExistingPhotosModal()" class="px-4 py-2 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-semibold rounded-xl transition-colors">
           ปิดหน้าต่าง
         </button>
-        <button id="executeCompressPhotosBtn" type="button" onclick="executeCompressExistingPhotos()" class="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold rounded-lg shadow-sm transition-colors flex items-center gap-1.5">
+        <button id="executeCompressPhotosBtn" type="button" onclick="executeCompressExistingPhotos()" class="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold rounded-xl shadow-xs transition-colors flex items-center gap-1.5">
           <span>🗜️</span> เริ่มย่อขนาดรูปภาพ
         </button>
       </div>
     </div>
   </div>
 
-  <!-- 7 Modular App Scripts -->
+  <!-- UI Navigation & Dropdown Controller (Lightweight UI Layer, Zero Business Logic Changes) -->
+  <script>
+    function toggleHeaderMenu(menuId, event) {
+      if (event) event.stopPropagation();
+      const target = document.getElementById(menuId);
+      document.querySelectorAll('.header-dropdown-menu').forEach(menu => {
+        if (menu !== target) menu.classList.add('hidden');
+      });
+      const weeklyTools = document.getElementById('weeklyToolsDropdownMenu');
+      if (weeklyTools) weeklyTools.classList.add('hidden');
+      if (target) target.classList.toggle('hidden');
+    }
+
+    function toggleWeeklyToolsMenu(event) {
+      if (event) event.stopPropagation();
+      document.querySelectorAll('.header-dropdown-menu').forEach(menu => menu.classList.add('hidden'));
+      const target = document.getElementById('weeklyToolsDropdownMenu');
+      if (target) target.classList.toggle('hidden');
+    }
+
+    function closeWeeklyToolsMenu() {
+      const target = document.getElementById('weeklyToolsDropdownMenu');
+      if (target) target.classList.add('hidden');
+    }
+
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest('.relative')) {
+        document.querySelectorAll('.header-dropdown-menu').forEach(menu => menu.classList.add('hidden'));
+        closeWeeklyToolsMenu();
+      }
+    });
+
+    function switchDashboardTab(tabKey) {
+      const panels = document.querySelectorAll('.tab-panel');
+      const buttons = document.querySelectorAll('.dash-tab-btn');
+
+      buttons.forEach(btn => {
+        if (btn.getAttribute('data-tab') === tabKey) {
+          btn.classList.add('active');
+        } else {
+          btn.classList.remove('active');
+        }
+      });
+
+      panels.forEach(panel => {
+        if (tabKey === 'all' || panel.id === `tabPanel-${tabKey}`) {
+          panel.classList.remove('hidden');
+        } else {
+          panel.classList.add('hidden');
+        }
+      });
+
+      // Ensure Chart.js canvases resize crisply when their tab becomes visible
+      requestAnimationFrame(() => {
+        const chartInstances = [
+          window.chartDealerCompMonthlyInstance,
+          window.chartDealerCompProjectInstance,
+          window.chartDealerCompProductInstance,
+          window.chartForecastProductInstance,
+          window.chartForecastProjectInstance
+        ];
+        chartInstances.forEach(inst => {
+          if (inst && typeof inst.resize === 'function') {
+            inst.resize();
+          }
+        });
+      });
+    }
+  </script>
+
+  <!-- 7 Modular App Scripts (Preserved 100%) -->
   <script src="db.js?v=21"></script>
   <script src="state.js?v=21"></script>
   <script src="dealer.js?v=21"></script>
@@ -1565,3 +1682,4 @@
   </script>
 </body>
 </html>
+```

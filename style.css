@@ -7,27 +7,31 @@
 }
 
 body {
-  font-family: 'Prompt', sans-serif;
-  background-color: #f8fafc;
-  color: #1e293b;
+  font-family: 'Prompt', -apple-system, BlinkMacSystemFont, sans-serif;
+  background-color: #f6f8fb;
+  color: #0f172a;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
-/* Custom Scrollbar สำหรับตารางและกล่องแสดงผล */
+/* Tabular numbers for aligned financial/KPI figures */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Custom Scrollbar */
 .custom-scrollbar::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 
 .custom-scrollbar::-webkit-scrollbar-track {
-  background: #f1f5f9;
-  border-radius: 4px;
+  background: transparent;
 }
 
 .custom-scrollbar::-webkit-scrollbar-thumb {
   background: #cbd5e1;
-  border-radius: 4px;
+  border-radius: 9999px;
 }
 
 .custom-scrollbar::-webkit-scrollbar-thumb:hover {
@@ -36,23 +40,23 @@ body {
 
 /* Dropzone Hover & Active States */
 .dropzone-active {
-  border-color: #6366f1 !important;
-  background-color: rgba(238, 242, 255, 0.6) !important;
+  border-color: #4f46e5 !important;
+  background-color: rgba(238, 242, 255, 0.7) !important;
 }
 
 .dropzone-sky-active {
   border-color: #0284c7 !important;
-  background-color: rgba(240, 249, 255, 0.8) !important;
+  background-color: rgba(240, 249, 255, 0.85) !important;
 }
 
 /* Modal Backdrop Blur */
 .modal-backdrop {
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
   transition: opacity 0.2s ease-in-out;
 }
 
-/* AI Weekly Card Badges & ระดับความเสี่ยง */
+/* AI Weekly Card Badges & Risk Levels */
 .risk-badge-low {
   background-color: #ecfdf5;
   color: #047857;
@@ -71,10 +75,10 @@ body {
   border: 1px solid #fecdd3;
 }
 
-/* Image Thumbnail Preview ใน Site Visit Modal */
+/* Image Thumbnail Preview in Site Visit Modal */
 .thumbnail-preview {
   position: relative;
-  border-radius: 0.5rem;
+  border-radius: 0.75rem;
   overflow: hidden;
   border: 1px solid #e2e8f0;
   aspect-ratio: 1 / 1;
@@ -94,17 +98,17 @@ body {
 
 .thumbnail-preview .remove-btn {
   position: absolute;
-  top: 3px;
-  right: 3px;
-  background: rgba(15, 23, 42, 0.75);
+  top: 4px;
+  right: 4px;
+  background: rgba(15, 23, 42, 0.78);
   color: white;
   border-radius: 9999px;
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 11px;
+  font-size: 12px;
   cursor: pointer;
   transition: background 0.15s ease-in-out;
 }
@@ -113,9 +117,37 @@ body {
   background: #ef4444;
 }
 
+/* Dashboard Tabs */
+.dash-tab-btn {
+  transition: all 0.18s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.dash-tab-btn.active {
+  background-color: #ffffff;
+  color: #4f46e5;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08), 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+/* Smooth Dropdown Animation */
+.dropdown-panel {
+  transform-origin: top right;
+  animation: dropdownFadeIn 0.14s ease-out;
+}
+
+@keyframes dropdownFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
 /* Print Optimization */
 @media print {
-  header, #dropZone, button, select, input, .no-print {
+  header, #dropZone, #dashboardTabBar, button, select, input, .no-print {
     display: none !important;
   }
   body {

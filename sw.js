@@ -1,10 +1,10 @@
 /**
  * Service Worker - sw.js
  * จัดการ Caching ด้วยกลยุทธ์ Network-First สำหรับโหมด Offline PWA
- * อัปเดตเวอร์ชันแคชเป็น v25 และปรับรายการไฟล์สคริปต์เป็น ?v=21 ให้ตรงกับ index.html
+ * อัปเดตเวอร์ชันแคชเป็น v26 สำหรับ UI/UX Redesign (index.html, style.css) และคงรายการสคริปต์ ?v=21
  */
 
-const CACHE_NAME = 'sales-analytics-v25';
+const CACHE_NAME = 'sales-analytics-v26';
 
 // รายการไฟล์ทั้งหมดในโปรเจกต์ที่ต้องแคชไว้ใช้งานออฟไลน์
 const STATIC_ASSETS = [
