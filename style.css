@@ -154,3 +154,8 @@ body {
     background-color: white !important;
   }
 }
+
+/* Ensure mobile header tools wrap cleanly as flex when toggled open */
+#headerToolsContainer:not(.hidden) {
+  display: flex;
+}

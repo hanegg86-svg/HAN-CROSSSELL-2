@@ -5,7 +5,7 @@
  * อัปเดตเวอร์ชันแคชเป็น v26 สำหรับ UI/UX Redesign (index.html, style.css) และคงรายการสคริปต์ ?v=21
  */
 
-const CACHE_NAME = 'sales-analytics-v28';
+const CACHE_NAME = 'sales-analytics-v29';
 
 // รายการไฟล์ทั้งหมดในโปรเจกต์ที่ต้องแคชไว้ใช้งานออฟไลน์
 const STATIC_ASSETS = [
@@ -20,7 +20,7 @@ const STATIC_ASSETS = [
   './forecast.js?v=21',
   './site-visit.js?v=21',
   './sales-engine.js?v=21',
-  './pptx-export.js?v=21',
+  './pptx-export.js?v=22',
   'https://cdn.tailwindcss.com',
   'https://cdn.jsdelivr.net/npm/chart.js',
   'https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js',

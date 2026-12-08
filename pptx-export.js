@@ -162,32 +162,44 @@ function buildAvailableProjectsForPptx() {
 
 function openPptxExportModal() {
   const modal = document.getElementById('pptxExportModal');
-  if (!modal) return;
+  if (!modal) {
+    alert('ไม่พบหน้าต่าง Export PowerPoint ในหน้าเว็บ กรุณารีเฟรชหน้าจออีกครั้ง');
+    return;
+  }
 
-  buildAvailableProjectsForPptx();
+  // ปิดเมนู Dropdown ที่เปิดค้างอยู่ และแสดง Popup ทันที
+  document.querySelectorAll('.header-dropdown-menu').forEach(m => m.classList.add('hidden'));
+  const weeklyTools = document.getElementById('weeklyToolsDropdownMenu');
+  if (weeklyTools) weeklyTools.classList.add('hidden');
+  modal.classList.remove('hidden');
 
-  selectedPptxProjectKeys.clear();
-  if (selectedMasterProject !== 'all') {
-    const matched = pptxAvailableProjectsList.find(p =>
-      p.key === selectedMasterProject ||
-      p.id === selectedMasterProject ||
-      p.name === selectedMasterProject
-    );
-    if (matched) {
-      selectedPptxProjectKeys.add(matched.key);
+  try {
+    buildAvailableProjectsForPptx();
+
+    selectedPptxProjectKeys.clear();
+    if (typeof selectedMasterProject !== 'undefined' && selectedMasterProject !== 'all') {
+      const matched = pptxAvailableProjectsList.find(p =>
+        p.key === selectedMasterProject ||
+        p.id === selectedMasterProject ||
+        p.name === selectedMasterProject
+      );
+      if (matched) {
+        selectedPptxProjectKeys.add(matched.key);
+      } else {
+        pptxAvailableProjectsList.forEach(p => selectedPptxProjectKeys.add(p.key));
+      }
     } else {
       pptxAvailableProjectsList.forEach(p => selectedPptxProjectKeys.add(p.key));
     }
-  } else {
-    pptxAvailableProjectsList.forEach(p => selectedPptxProjectKeys.add(p.key));
+
+    const searchInput = document.getElementById('pptxProjectSearchInput');
+    if (searchInput) searchInput.value = '';
+
+    renderPptxProjectCheckboxes();
+    updatePptxExportPreviewStats();
+  } catch (err) {
+    console.error('Error initializing PPTX export modal:', err);
   }
-
-  const searchInput = document.getElementById('pptxProjectSearchInput');
-  if (searchInput) searchInput.value = '';
-
-  renderPptxProjectCheckboxes();
-  updatePptxExportPreviewStats();
-  modal.classList.remove('hidden');
 }
 
 function closePptxExportModal() {
