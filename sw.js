@@ -5,7 +5,7 @@
  * อัปเดตเวอร์ชันแคชเป็น v26 สำหรับ UI/UX Redesign (index.html, style.css) และคงรายการสคริปต์ ?v=21
  */
 
-const CACHE_NAME = 'sales-analytics-v27';
+const CACHE_NAME = 'sales-analytics-v28';
 
 // รายการไฟล์ทั้งหมดในโปรเจกต์ที่ต้องแคชไว้ใช้งานออฟไลน์
 const STATIC_ASSETS = [
