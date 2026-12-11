@@ -3,7 +3,7 @@
  * สร้างไฟล์นำเสนอรูปแบบ Interactive HTML (.html) จบในไฟล์เดียว (Self-Contained)
  * คุณสมบัติ Interactive ภายในไฟล์ที่ส่งออก:
  * 1. Slide Navigation ครบครัน: ปุ่มเลื่อนซ้าย/ขวา, คีย์บอร์ด (ลูกศร / Space / Esc), ปัดหน้าจอ (Touch Swipe), Fullscreen และหน้าสารบัญ Slide Grid
- * 2. Live Interactive Charts (Chart.js): ชี้ดูตัวเลข Tooltip ละเอียด และคลิก Legend เพื่อเปิด-ปิดกลุ่มสินค้าได้สดๆ
+ * 2. Live Interactive Charts (Chart.js): รวมถึงกราฟแผนผังพอร์ตโครงการ (Portfolio Quadrant Bubble Chart) ที่ชี้ดูตัวเลข Tooltip ละเอียดและเปิด-ปิดกลุ่มสีได้สดๆ
  * 3. Searchable & Sortable Tables: ค้นหาโครงการและคลิกหัวตารางเพื่อเรียงลำดับได้ทั้งตาราง Top Projects และตาราง Forecast Matrix
  * 4. Site Visit Interactive Gallery & Risk Filter: กดซูมดูรูปถ่ายหน้างานเต็มจอ (Lightbox) และสลับดูเฉพาะงานที่มีความเสี่ยงได้
  * 5. ใช้ข้อมูลและระบบสรุป AI (gemini-3.5-flash-lite) ชุดเดียวกับโมดูล Export รายงาน
@@ -26,7 +26,7 @@ function openHtmlSlideExportModal() {
 }
 
 /**
- * รวบรวมข้อมูลกราฟทั้ง 5 ชุดในรูปแบบ Structured Data เพื่อนำไปสร้างกราฟ Chart.js แบบ Interactive ในไฟล์ HTML
+ * รวบรวมข้อมูลกราฟทั้ง 6 ชุด (รวมแผนผังพอร์ตโครงการ Portfolio Quadrant) ในรูปแบบ Structured Data เพื่อสร้างกราฟ Chart.js แบบ Interactive ในไฟล์ HTML
  */
 function collectInteractiveChartsPayload() {
   if (!Array.isArray(parsedDataRowsGlobal) || parsedDataRowsGlobal.length === 0) return [];
@@ -37,6 +37,46 @@ function collectInteractiveChartsPayload() {
   const actualFilterNote = typeof getForecastActualFilterNote === 'function' ? getForecastActualFilterNote() : '';
 
   const chartsList = [];
+
+  // 0. แผนผังพอร์ตโครงการ (Portfolio Quadrant: โอกาส vs % Realized)
+  if (typeof buildPortfolioQuadrantDataForExport === 'function') {
+    const pq = buildPortfolioQuadrantDataForExport();
+    if (pq) {
+      chartsList.push({
+        id: 'htmlChartPortfolioBubble',
+        badge: 'PORTFOLIO STRATEGY',
+        badgeColor: '#d97706',
+        title: `แผนผังพอร์ตโครงการ (Portfolio Quadrant: โอกาส vs % Realized) (${pq.unitSuffix})`,
+        subtitle: 'แกน X = มูลค่าโอกาส (Ropp) • แกน Y = อัตราความสำเร็จ (% Realized) • ขนาดฟอง = จำนวนกลุ่มสินค้าที่ซื้อ (ชี้ที่ฟองเพื่อดูรายละเอียด)',
+        insight: pq.insightText,
+        unitSuffix: pq.unitSuffix,
+        chartType: 'bubble_portfolio',
+        datasets: [
+          {
+            label: 'ผลงานดี / ขยายผล (Realized ≥ 50%)',
+            data: pq.starPoints,
+            backgroundColor: 'rgba(16, 185, 129, 0.75)',
+            borderColor: '#059669',
+            borderWidth: 1.8
+          },
+          {
+            label: 'เป้าหมายเร่งปิดการขาย (โอกาสสูง • Realized < 50%)',
+            data: pq.pushPoints,
+            backgroundColor: 'rgba(245, 158, 11, 0.80)',
+            borderColor: '#d97706',
+            borderWidth: 1.8
+          },
+          {
+            label: 'ติดตามทั่วไป',
+            data: pq.monitorPoints,
+            backgroundColor: 'rgba(99, 102, 241, 0.58)',
+            borderColor: '#4f46e5',
+            borderWidth: 1.4
+          }
+        ]
+      });
+    }
+  }
 
   // 1. กราฟเปรียบเทียบ Dealer Actual รายเดือน + % Realized
   if (Array.isArray(allMonthHeadersGlobal) && allMonthHeadersGlobal.length > 0) {
@@ -388,7 +428,6 @@ async function executeInteractiveHtmlSlideExport(mode = 'combined') {
     const unitText = getUnitSuffix();
     const matrixUnitText = typeof getMatrixUnitSuffix === 'function' ? getMatrixUnitSuffix() : unitText;
 
-    // เตรียมข้อมูล Site Visits (รวม Mini-KPI และรูปภาพเรียงปก ⭐ ขึ้นก่อน)
     const enrichedVisits = needsSiteSlides ? visits.map(item => {
       const miniKpi = typeof getProjectSalesMiniKpi === 'function'
         ? getProjectSalesMiniKpi(item.projectId, item.projectName)
@@ -423,7 +462,6 @@ async function executeInteractiveHtmlSlideExport(mode = 'combined') {
       };
     }) : [];
 
-    // เตรียมข้อมูล One-Page Gallery Photos
     const enrichedOnePage = onePageSummaryData ? {
       totalProjects: onePageSummaryData.totalProjects,
       soldScgProductCount: onePageSummaryData.soldScgProductCount,
@@ -445,7 +483,7 @@ async function executeInteractiveHtmlSlideExport(mode = 'combined') {
           : 'Executive Sales & Site Visit Interactive Presentation',
       subtitle: mode === 'site_only'
         ? 'สรุปผลการเข้าเยี่ยมหน้างาน แผนเรียกสินค้า ความเสี่ยง และแกลเลอรีภาพถ่ายแบบโต้ตอบได้'
-        : 'สรุปตัวชี้วัด KPI, เปรียบเทียบ Ropp vs Actual, กราฟวิเคราะห์, ตารางคาดการณ์ และรายงานหน้างาน',
+        : 'สรุปตัวชี้วัด KPI, แผนผังพอร์ตโครงการ, เปรียบเทียบ Ropp vs Actual, กราฟวิเคราะห์ และรายงานหน้างาน',
       meta,
       unitText,
       matrixUnitText,
@@ -498,7 +536,6 @@ async function executeInteractiveHtmlSlideExport(mode = 'combined') {
  * สร้างโค้ด HTML5 + CSS + Vanilla JS ฉบับสมบูรณ์สำหรับไฟล์สไลด์ Interactive
  */
 function buildStandaloneInteractiveHtmlDocument(payload) {
-  // ป้องกันการปิดแท็ก </script> โดยบังเอิญภายในข้อมูล JSON
   const safeJsonPayload = JSON.stringify(payload).replace(/<\/script>/gi, '<\\/script>');
 
   return `<!DOCTYPE html>
@@ -1158,7 +1195,7 @@ function buildStandaloneInteractiveHtmlDocument(payload) {
         \`);
       }
 
-      // 3. Interactive Chart Slides
+      // 3. Interactive Chart Slides (รวมแผนผังพอร์ตโครงการ Portfolio Quadrant Bubble Chart)
       if (deckData.needsAnalyticsSlides && Array.isArray(deckData.charts)) {
         deckData.charts.forEach(c => {
           slidesHtml.push(\`
@@ -1435,6 +1472,53 @@ function buildStandaloneInteractiveHtmlDocument(payload) {
       const canvas = document.getElementById(chartId);
       if (!cfg || !canvas) return;
 
+      if (cfg.chartType === 'bubble_portfolio') {
+        chartInstances[chartId] = new Chart(canvas.getContext('2d'), {
+          type: 'bubble',
+          data: { datasets: cfg.datasets },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+              legend: { position: 'top', labels: { font: { family: 'Prompt', size: 12 }, boxWidth: 13 } },
+              tooltip: {
+                callbacks: {
+                  title: (items) => {
+                    const m = items[0]?.raw?.meta;
+                    return m ? \`\${m.name} (\${m.id || '-'})\` : '';
+                  },
+                  label: (ctx) => {
+                    const m = ctx.raw?.meta;
+                    if (!m) return '';
+                    return [
+                      \`โอกาส (Ropp): \${fmtNum(m.ropp)} \${cfg.unitSuffix}\`,
+                      \`ยอดจริง (Act): \${fmtNum(m.act)} \${cfg.unitSuffix} (\${Number(m.rate || 0).toFixed(1)}%)\`,
+                      \`โอกาสคงเหลือ (Gap): \${fmtNum(m.gap)} \${cfg.unitSuffix}\`,
+                      \`จำนวนกลุ่มสินค้าที่ซื้อ: \${m.prodCount} สินค้า\`
+                    ];
+                  }
+                }
+              }
+            },
+            scales: {
+              x: {
+                title: { display: true, text: \`มูลค่าโอกาส (Ropp - \${cfg.unitSuffix})\`, font: { family: 'Prompt', size: 12, weight: 'bold' } },
+                ticks: { font: { family: 'Prompt', size: 11 }, callback: v => v.toLocaleString() },
+                grid: { color: '#f1f5f9' }
+              },
+              y: {
+                min: 0,
+                suggestedMax: 100,
+                title: { display: true, text: 'อัตราความสำเร็จ (% Realized)', font: { family: 'Prompt', size: 12, weight: 'bold' } },
+                ticks: { font: { family: 'Prompt', size: 11 }, callback: v => v + '%' },
+                grid: { color: '#f1f5f9' }
+              }
+            }
+          }
+        });
+        return;
+      }
+
       const isHorizontal = cfg.chartType === 'bar_horizontal';
       const isStacked = cfg.chartType === 'bar_stacked';
       const isCombo = cfg.chartType === 'combo_monthly';
@@ -1667,7 +1751,6 @@ function buildStandaloneInteractiveHtmlDocument(payload) {
       }
     }
 
-    // Keyboard & Touch Swipe Navigation
     document.addEventListener('keydown', (e) => {
       if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
       if (e.key === 'ArrowRight' || e.key === ' ') { e.preventDefault(); nextSlide(); }
