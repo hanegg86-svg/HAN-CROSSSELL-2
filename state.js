@@ -1,6 +1,11 @@
 /**
  * Global State & Utilities (state.js)
  * รวมตัวแปร State กลาง, Master ราคาต่อหน่วย (ใช้เฉพาะจากไฟล์ที่อัปโหลด), กฎการรวมโครงการ (เฉพาะ Actual & Site Visit) และฟังก์ชันยูทิลิตี้พื้นฐาน
+ * ปรับปรุง (v31):
+ * 1. เพิ่ม chartPortfolioBubbleInstance และฟังก์ชัน resizeAllDashboardCharts() แก้บั๊กกราฟไม่ Resize เมื่อสลับแท็บ
+ * 2. ปรับ getUnitPrice() ให้จับคู่ชื่อสินค้าแบบเรียงความยาวจากมากไปน้อย ลดโอกาสจับคู่ราคาผิดกลุ่ม
+ * 3. เพิ่ม getProjectSalesMiniKpi() สำหรับดึง Mini-KPI (Ropp / Actual / Gap / % Realized) ไปแสดงบนการ์ด Site Visit และสไลด์ PPTX
+ * 4. เพิ่ม toggleTableFullscreen() สำหรับขยายตารางเต็มจอบนมือถือและแท็บเล็ต
  */
 let geminiApiKey = '';
 let selectedMasterProject = 'all'; // ตัวกรองโครงการหลักจุดเดียวคุมทั้ง App
@@ -74,12 +79,53 @@ let chartForecastProjectInstance = null;
 let chartDealerCompMonthlyInstance = null;
 let chartDealerCompProjectInstance = null;
 let chartDealerCompProductInstance = null;
+let chartPortfolioBubbleInstance = null;
 
 let currentSort = { column: 'act', order: 'desc' };
 let currentInactiveSort = { column: 'inactiveMonths', order: 'desc' };
 
 // Selected Images for AI Upload Modal
 let selectedSiteFiles = [];
+
+/**
+ * ปรับขนาดกราฟ Chart.js ทุกตัวให้พอดีกรอบเมื่อสลับแท็บ (แก้ปัญหา let ไม่ผูกกับ window)
+ */
+function resizeAllDashboardCharts() {
+  const instances = [
+    chartDealerCompMonthlyInstance,
+    chartDealerCompProjectInstance,
+    chartDealerCompProductInstance,
+    chartForecastProductInstance,
+    chartForecastProjectInstance,
+    chartPortfolioBubbleInstance
+  ];
+  instances.forEach(inst => {
+    if (inst && typeof inst.resize === 'function') {
+      try {
+        inst.resize();
+      } catch (err) {
+        console.warn('Chart resize skipped:', err);
+      }
+    }
+  });
+}
+
+/**
+ * สลับโหมดขยายตารางเต็มจอ (Fullscreen Table) สำหรับมือถือ/แท็บเล็ต
+ */
+function toggleTableFullscreen(cardId, btnEl) {
+  const card = document.getElementById(cardId);
+  if (!card) return;
+  const isNowFullscreen = card.classList.toggle('table-fullscreen-card');
+  document.body.classList.toggle('table-fullscreen-lock', isNowFullscreen);
+
+  if (btnEl) {
+    btnEl.innerHTML = isNowFullscreen
+      ? '<span>✖️</span> <span class="hidden sm:inline">ย่อกลับ</span>'
+      : '<span>⛶</span> <span class="hidden sm:inline">เต็มจอ</span>';
+    btnEl.title = isNowFullscreen ? 'ปิดโหมดเต็มจอ' : 'ขยายตารางเต็มจอ';
+  }
+}
 
 // ==========================================
 // Master Period Range Helpers (เชื่อมโยงช่วงเวลาหลักกับกราฟเปรียบเทียบ)
@@ -169,6 +215,73 @@ function getMergedTargetProjectKey(projectKey, projectId = '', projectName = '')
   return target ? target.key : projectKey;
 }
 
+/**
+ * ดึง Mini-KPI ของโครงการ (Ropp, Actual, Remaining Gap, % Realized, Inactive Count)
+ * ใช้เชื่อมตัวเลขยอดขายเข้ากับการ์ด Site Visit และสไลด์ Site Report (PPTX)
+ */
+function getProjectSalesMiniKpi(projectId, projectName) {
+  const cleanId = String(projectId || '').trim();
+  const cleanName = String(projectName || '').trim();
+  const validId = (cleanId && cleanId !== '-' && cleanId !== 'Unknown') ? cleanId : '';
+
+  let matchedProj = null;
+  if (validId && projectsMapGlobal[validId]) {
+    matchedProj = projectsMapGlobal[validId];
+  } else if (cleanName && projectsMapGlobal[cleanName]) {
+    matchedProj = projectsMapGlobal[cleanName];
+  } else if (Array.isArray(projectList)) {
+    matchedProj = projectList.find(p =>
+      (validId && p.id && p.id === validId) ||
+      (cleanName && p.name && p.name.toLowerCase() === cleanName.toLowerCase())
+    ) || null;
+  }
+
+  const ropp = matchedProj ? (matchedProj.totalRopp || 0) : 0;
+
+  let act = 0;
+  let sourceLabel = 'Sales';
+  const hasDealerData = Array.isArray(matchedDealerList) && matchedDealerList.length > 0;
+
+  if (hasDealerData) {
+    sourceLabel = 'Dealer';
+    matchedDealerList.forEach(item => {
+      if (!isDealerItemInMasterMonthRange(item)) return;
+      const matchById = validId && item.projectId === validId;
+      const matchByName = cleanName && item.projectName && item.projectName.toLowerCase() === cleanName.toLowerCase();
+      const matchByProj = matchedProj && (item.projectId === matchedProj.id || item.projectName === matchedProj.name);
+      if (matchById || matchByName || matchByProj) {
+        act += (displayMode === 'baht' ? (item.netAmount || 0) : (item.actual || 0));
+      }
+    });
+  } else if (matchedProj) {
+    act = matchedProj.totalAct || 0;
+  }
+
+  let inactiveCount = 0;
+  if (Array.isArray(inactiveList)) {
+    inactiveCount = inactiveList.filter(it => {
+      const mId = validId && it.projectCode === validId;
+      const mName = cleanName && it.projectName && it.projectName.toLowerCase() === cleanName.toLowerCase();
+      const mProj = matchedProj && (it.projectCode === matchedProj.id || it.projectName === matchedProj.name);
+      return mId || mName || mProj;
+    }).length;
+  }
+
+  const gap = Math.max(0, ropp - act);
+  const rate = ropp > 0 ? (act / ropp) * 100 : (act > 0 ? 100 : 0);
+
+  return {
+    hasData: Boolean(matchedProj || act > 0),
+    ropp,
+    act,
+    gap,
+    rate,
+    inactiveCount,
+    sourceLabel,
+    unitSuffix: getUnitSuffix()
+  };
+}
+
 // ==========================================
 // Utility Functions
 // ==========================================
@@ -241,19 +354,28 @@ function readFileWithEncodingDetection(file, callback) {
   reader.readAsArrayBuffer(file);
 }
 
+/**
+ * ค้นหาราคาต่อหน่วยจากตาราง unitPrices (เรียงลำดับความแม่นยำ: ตรงเป๊ะ -> ตรงหลังตัดสัญลักษณ์ -> คำย่อยที่ยาวที่สุดก่อน)
+ */
 function getUnitPrice(productGroup) {
   if (!productGroup) return 0;
   const name = productGroup.trim();
   if (unitPrices[name] !== undefined) return unitPrices[name];
 
   const cleanName = name.replace(/[\(\)\[\]\-]/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
-  for (const [key, price] of Object.entries(unitPrices)) {
+  const entries = Object.entries(unitPrices);
+
+  // 1. ตรงกันทุกตัวอักษรหลังตัดสัญลักษณ์
+  for (const [key, price] of entries) {
     const cleanKey = key.replace(/[\(\)\[\]\-]/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
     if (cleanName === cleanKey) return price;
   }
-  for (const [key, price] of Object.entries(unitPrices)) {
-    const cleanKey = key.toLowerCase();
-    if (cleanName.includes(cleanKey) || cleanKey.includes(cleanName)) {
+
+  // 2. จับคู่คำย่อยโดยเรียงคีย์ที่ยาวและเฉพาะเจาะจงที่สุดก่อน ลดโอกาสจับคู่ผิดกลุ่ม
+  const sortedEntries = [...entries].sort((a, b) => b[0].length - a[0].length);
+  for (const [key, price] of sortedEntries) {
+    const cleanKey = key.replace(/[\(\)\[\]\-]/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+    if (cleanKey.length >= 3 && (cleanName.includes(cleanKey) || cleanKey.includes(cleanName))) {
       return price;
     }
   }
@@ -333,8 +455,6 @@ function updateUIUnitLabels() {
   if (elKpiAct) elKpiAct.textContent = `ยอดขายจริงรวม (${unitText})`;
   const elSubRopp = document.getElementById('kpiSubRopp');
   if (elSubRopp) elSubRopp.textContent = `Total Ropp (${isBaht ? 'แปลงเป็นบาทแล้ว' : 'หน่วยสินค้า'})`;
-  const elSubAct = document.getElementById('kpiSubAct');
-  if (elSubAct) elSubAct.textContent = `Total Act (${isBaht ? 'แปลงเป็นบาทแล้ว' : 'หน่วยสินค้า'})`;
 
   const elForecastSubtitle = document.getElementById('forecastSubtitle');
   if (elForecastSubtitle) {
@@ -344,7 +464,7 @@ function updateUIUnitLabels() {
   }
 
   const elDealerMonthlyTitle = document.getElementById('chartDealerCompMonthlyTitle');
-  if (elDealerMonthlyTitle) elDealerMonthlyTitle.innerHTML = `<span>📈</span> Ropp vs Dealer Actual แต่ละเดือน (${unitText})`;
+  if (elDealerMonthlyTitle) elDealerMonthlyTitle.innerHTML = `<span>📈</span> Ropp vs Dealer Actual &amp; % Realized รายเดือน (${unitText})`;
   const elDealerProjTitle = document.getElementById('chartDealerCompProjectTitle');
   if (elDealerProjTitle) elDealerProjTitle.innerHTML = `<span>🏗️</span> Ropp vs Dealer Actual ใน Top โครงการ (${unitText})`;
   const elDealerProdTitle = document.getElementById('chartDealerCompProductTitle');
@@ -356,6 +476,8 @@ function updateUIUnitLabels() {
   if (elThRopp) elThRopp.innerHTML = `ยอดโอกาส (${unitText}) <span id="sort-ropp" class="text-slate-400 font-normal">⇅</span>`;
   const elThAct = document.getElementById('thAct');
   if (elThAct) elThAct.innerHTML = `ยอดจริง (${unitText}) <span id="sort-act" class="text-slate-400 font-normal">⇅</span>`;
+  const elThGap = document.getElementById('thRemainingGap');
+  if (elThGap) elThGap.innerHTML = `โอกาสคงเหลือ (${unitText}) <span id="sort-gap" class="text-slate-400 font-normal">⇅</span>`;
 
   const elInactiveLastAct = document.getElementById('inactiveLastActHead');
   if (elInactiveLastAct) elInactiveLastAct.innerHTML = `ยอดซื้อล่าสุด (${unitText}) <span id="sort-inactive-lastActVal" class="text-slate-400 font-normal">⇅</span>`;
@@ -367,3 +489,7 @@ function updateUIUnitLabels() {
   const elModalAct = document.getElementById('modalActLabel');
   if (elModalAct) elModalAct.textContent = `ยอดขายจริงรวม (Act - ${unitText})`;
 }
+
+window.resizeAllDashboardCharts = resizeAllDashboardCharts;
+window.toggleTableFullscreen = toggleTableFullscreen;
+window.getProjectSalesMiniKpi = getProjectSalesMiniKpi;

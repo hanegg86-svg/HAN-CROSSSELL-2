@@ -1,38 +1,34 @@
-
 /**
  * Service Worker - sw.js
  * จัดการ Caching ด้วยกลยุทธ์ Network-First สำหรับโหมด Offline PWA
- * อัปเดตเวอร์ชันแคชเป็น v26 สำหรับ UI/UX Redesign (index.html, style.css) และคงรายการสคริปต์ ?v=21
+ * ปรับปรุง (v31):
+ * 1. อัปเดตเวอร์ชันแคชเป็น sales-analytics-v31 และอัปเดต Query Version เป็น ?v=23 ให้ตรงกับ index.html
+ * 2. แยก Pre-cache เฉพาะไฟล์ Local ในขั้นตอน install เพื่อป้องกัน Service Worker ติดตั้งล้มเหลวหาก CDN ภายนอกติดขัด
+ * 3. แคชไฟล์ CDN (Tailwind, Chart.js, PapaParse, SheetJS, PptxGenJS, Google Fonts) แบบ Runtime ในขั้นตอน fetch อัตโนมัติ
  */
 
-const CACHE_NAME = 'sales-analytics-v30';
+const CACHE_NAME = 'sales-analytics-v31';
 
-// รายการไฟล์ทั้งหมดในโปรเจกต์ที่ต้องแคชไว้ใช้งานออฟไลน์
-const STATIC_ASSETS = [
+// รายการไฟล์ Local ในโปรเจกต์ที่จะแคชไว้ล่วงหน้าตอนติดตั้ง (Pre-cache)
+const LOCAL_ASSETS = [
   './',
   './index.html',
-  './style.css',
+  './style.css?v=23',
   './manifest.json',
   './icon.png',
-  './db.js?v=21',
-  './state.js?v=21',
-  './dealer.js?v=21',
-  './forecast.js?v=21',
-  './site-visit.js?v=21',
-  './sales-engine.js?v=21',
-  './pptx-export.js?v=22',
-  'https://cdn.tailwindcss.com',
-  'https://cdn.jsdelivr.net/npm/chart.js',
-  'https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js',
-  'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js',
-  'https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js',
-  'https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&display=swap'
+  './db.js?v=23',
+  './state.js?v=23',
+  './dealer.js?v=23',
+  './forecast.js?v=23',
+  './site-visit.js?v=23',
+  './sales-engine.js?v=23',
+  './pptx-export.js?v=23'
 ];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(STATIC_ASSETS);
+      return cache.addAll(LOCAL_ASSETS);
     })
   );
   self.skipWaiting();
@@ -52,6 +48,11 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
 
+  // ข้ามโปรโตคอลที่ไม่ใช่ http/https (เช่น chrome-extension)
+  if (!url.protocol.startsWith('http')) {
+    return;
+  }
+
   // ข้ามการแคชสำหรับคำขอเรียกใช้ Google Gemini API
   if (url.origin.includes('generativelanguage.googleapis.com')) {
     return;
@@ -64,10 +65,11 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(
     fetch(event.request)
       .then((networkResponse) => {
-        if (networkResponse && networkResponse.status === 200) {
+        // แคชทั้งไฟล์ Local (status 200) และไฟล์ CDN แบบ Runtime (status 200 หรือ opaque)
+        if (networkResponse && (networkResponse.status === 200 || networkResponse.type === 'opaque')) {
           const responseToCache = networkResponse.clone();
           caches.open(CACHE_NAME).then((cache) => {
-            cache.put(event.request, responseToCache);
+            cache.put(event.request, responseToCache).catch(() => {});
           });
         }
         return networkResponse;

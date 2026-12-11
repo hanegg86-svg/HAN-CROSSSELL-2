@@ -3,10 +3,13 @@
  * จัดการรูปถ่ายหน้างาน (อัปโหลดตรงทันที ไม่ต้องผ่าน AI พร้อมบีบอัดขนาดไม่เกิน 100 KB ต่อรูป),
  * ระบบบีบอัดย่อขนาดรูปภาพที่เคยอัปโหลดไปแล้วใน IndexedDB (ไม่เกิน 50 KB / 10 KB),
  * รวมภาพชุดวิเคราะห์ AI ด้วยโมเดล gemini-3.5-flash-lite เป็น 1 รายงานเดียว (ไม่แสดงภาพสแกนเอกสาร),
- * ระบบจัดการรูปภาพประจำแต่ละกล่อง (อัปโหลดรูปหน้างาน, เพิ่มรูป, ลบเฉพาะรูป),
- * ระบบแก้ไขข้อความรายงาน (Edit Modal), ลบรายการเฉพาะกล่อง, Lightbox,
+ * ระบบจัดการรูปภาพประจำแต่ละกล่อง (อัปโหลดรูปหน้างาน, เพิ่มรูป, ลบเฉพาะรูป, ตั้งเป็นรูปปก ⭐),
+ * ระบบเพิ่มรายงานแบบกรอกเอง (Manual Entry) & แก้ไขข้อความรายงาน (Edit Modal),
+ * Mini-KPI ยอดขายโครงการบนการ์ด, มิเตอร์พื้นที่รูปภาพ, Lightbox (ไม่ฝัง Base64 ใน DOM),
  * คัดลอกส่ง LINE และ Export ข้อมูลรายงานหน้างานออกเป็น Excel (.xlsx)
  */
+
+let previewObjectUrlsCache = [];
 
 function openGeminiKeyModal() {
   const modal = document.getElementById('geminiKeyModal');
@@ -51,7 +54,7 @@ function updateApiKeyStatusUI() {
   const hasKey = Boolean(geminiApiKey && geminiApiKey.length > 5);
 
   if (btnLabel) {
-    btnLabel.textContent = hasKey ? '🔑 จัดการ Gemini Key' : '🔑 ตั้งค่า Gemini Key';
+    btnLabel.textContent = hasKey ? 'จัดการ Gemini Key' : 'ตั้งค่า Gemini Key';
   }
   if (statusText) {
     if (hasKey) {
@@ -62,6 +65,32 @@ function updateApiKeyStatusUI() {
       statusText.className = 'font-bold text-amber-600';
     }
   }
+}
+
+// ==========================================
+// Helper ตรวจการจับคู่โครงการกับ Master Project Filter (แก้บั๊กตกหล่นรายการที่ไม่มีรหัส)
+// ==========================================
+function doesVisitMatchMasterProject(item) {
+  if (!item) return false;
+  if (selectedMasterProject === 'all') return true;
+
+  const proj = projectsMapGlobal ? projectsMapGlobal[selectedMasterProject] : null;
+  const itemId = String(item.projectId || '').trim();
+  const itemName = String(item.projectName || '').trim().toLowerCase();
+  const selVal = String(selectedMasterProject || '').trim();
+  const selLower = selVal.toLowerCase();
+
+  if (itemId && itemId === selVal) return true;
+  if (itemName && itemName === selLower) return true;
+
+  if (proj) {
+    const pId = String(proj.id || '').trim();
+    const pName = String(proj.name || '').trim().toLowerCase();
+    if (pId && itemId === pId) return true;
+    if (pName && itemName === pName) return true;
+  }
+
+  return false;
 }
 
 // ==========================================
@@ -186,7 +215,7 @@ function compressBase64ImageToMaxKB(base64Data, mimeType = 'image/jpeg', maxKB =
 }
 
 // ==========================================
-// Modal & ระบบบีบอัดย่อขนาดรูปภาพที่เคยอัปโหลดไปแล้ว (≤ 50 KB / ≤ 10 KB)
+// มิเตอร์แสดงขนาดพื้นที่รูปภาพทั้งหมดใน IndexedDB
 // ==========================================
 function formatByteSizeLabel(bytes) {
   if (!bytes || bytes <= 0) return '0 KB';
@@ -196,15 +225,45 @@ function formatByteSizeLabel(bytes) {
   return `${(bytes / 1024).toFixed(1)} KB`;
 }
 
+function updateSiteVisitStorageBadge(visitsSource) {
+  const badgeEl = document.getElementById('siteVisitStorageBadge');
+  if (!badgeEl) return;
+
+  const list = Array.isArray(visitsSource) ? visitsSource : (Array.isArray(siteVisitLogsGlobal) ? siteVisitLogsGlobal : []);
+  let totalPhotos = 0;
+  let totalBytes = 0;
+
+  list.forEach(visit => {
+    const imgs = (Array.isArray(visit.images) && visit.images.length > 0)
+      ? visit.images
+      : (visit.imageData ? [{ base64Data: visit.imageData }] : []);
+    imgs.forEach(imgObj => {
+      if (imgObj && imgObj.base64Data) {
+        totalPhotos++;
+        totalBytes += getBase64ByteLength(imgObj.base64Data);
+      }
+    });
+  });
+
+  if (totalPhotos === 0) {
+    badgeEl.textContent = 'รูปภาพ 0 รูป (0 KB)';
+    badgeEl.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-500 border border-slate-200';
+  } else {
+    const isHeavy = totalBytes >= 15 * 1024 * 1024;
+    badgeEl.textContent = `รูปภาพ ${totalPhotos} รูป (${formatByteSizeLabel(totalBytes)})`;
+    badgeEl.className = isHeavy
+      ? 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-100 text-amber-800 border border-amber-300 cursor-pointer'
+      : 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-sky-50 text-sky-700 border border-sky-200 cursor-pointer';
+  }
+}
+
+// ==========================================
+// Modal & ระบบบีบอัดย่อขนาดรูปภาพที่เคยอัปโหลดไปแล้ว (≤ 50 KB / ≤ 10 KB)
+// ==========================================
 function getTargetSiteVisitsForCompression(allVisits, scope) {
   const list = Array.isArray(allVisits) ? allVisits : [];
   if (scope === 'current_project' && selectedMasterProject !== 'all') {
-    const proj = projectsMapGlobal[selectedMasterProject];
-    return list.filter(v =>
-      v.projectId === selectedMasterProject ||
-      v.projectName === selectedMasterProject ||
-      (proj && (v.projectId === proj.id || v.projectName === proj.name))
-    );
+    return list.filter(v => doesVisitMatchMasterProject(v));
   }
   return list;
 }
@@ -346,6 +405,7 @@ async function executeCompressExistingPhotos() {
         const cleanB64 = String(imgObj.base64Data).replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, '');
         const origBytes = getBase64ByteLength(cleanB64);
         bytesBefore += origBytes;
+        const preserveCover = Boolean(imgObj.isCover);
 
         if (origBytes > maxAllowedBytes) {
           try {
@@ -353,22 +413,23 @@ async function executeCompressExistingPhotos() {
             if (compressed && compressed.base64Data && compressed.sizeBytes < origBytes) {
               updatedImages.push({
                 base64Data: compressed.base64Data,
-                mimeType: compressed.mimeType
+                mimeType: compressed.mimeType,
+                isCover: preserveCover
               });
               bytesAfter += compressed.sizeBytes;
               compressedCount++;
               visitModified = true;
             } else {
-              updatedImages.push({ base64Data: cleanB64, mimeType: imgObj.mimeType || 'image/jpeg' });
+              updatedImages.push({ base64Data: cleanB64, mimeType: imgObj.mimeType || 'image/jpeg', isCover: preserveCover });
               bytesAfter += origBytes;
             }
           } catch (imgErr) {
             console.error('Failed to compress existing photo:', imgErr);
-            updatedImages.push({ base64Data: cleanB64, mimeType: imgObj.mimeType || 'image/jpeg' });
+            updatedImages.push({ base64Data: cleanB64, mimeType: imgObj.mimeType || 'image/jpeg', isCover: preserveCover });
             bytesAfter += origBytes;
           }
         } else {
-          updatedImages.push({ base64Data: cleanB64, mimeType: imgObj.mimeType || 'image/jpeg' });
+          updatedImages.push({ base64Data: cleanB64, mimeType: imgObj.mimeType || 'image/jpeg', isCover: preserveCover });
           bytesAfter += origBytes;
         }
       }
@@ -454,7 +515,11 @@ async function handleDirectSitePhotoUpload(files) {
     issuesAndRisks: 'หน้างานดำเนินไปตามแผนงานปกติ',
     nextWeekActions: '-',
     riskLevel: 'Low',
-    images: imgObjs.map(img => ({ base64Data: img.base64Data, mimeType: img.mimeType })),
+    images: imgObjs.map((img, idx) => ({
+      base64Data: img.base64Data,
+      mimeType: img.mimeType,
+      isCover: idx === 0
+    })),
     imageData: imgObjs[0].base64Data,
     mimeType: imgObjs[0].mimeType,
     createdAt: new Date().toISOString()
@@ -465,7 +530,7 @@ async function handleDirectSitePhotoUpload(files) {
 }
 
 // ==========================================
-// การจัดการรูปภาพประจำแต่ละกล่อง (เพิ่ม / ลบรูป)
+// การจัดการรูปภาพประจำแต่ละกล่อง (เพิ่ม / ลบรูป / ตั้งเป็นรูปปก ⭐)
 // ==========================================
 
 /**
@@ -495,15 +560,21 @@ async function handleBoxPhotoUpload(visitId, files) {
     item.images = [];
   }
   if (item.imageData && item.images.length === 0) {
-    item.images.push({ base64Data: item.imageData, mimeType: item.mimeType || 'image/jpeg' });
+    item.images.push({ base64Data: item.imageData, mimeType: item.mimeType || 'image/jpeg', isCover: true });
   }
+
+  const hadAnyCover = item.images.some(img => img && img.isCover);
 
   for (let i = 0; i < files.length; i++) {
     const file = files[i];
     if (file.type.startsWith('image/')) {
       try {
         const imgData = await compressImageToMaxKB(file, 100);
-        item.images.push({ base64Data: imgData.base64Data, mimeType: imgData.mimeType });
+        item.images.push({
+          base64Data: imgData.base64Data,
+          mimeType: imgData.mimeType,
+          isCover: !hadAnyCover && item.images.length === 0
+        });
       } catch (err) {
         console.error('Box photo upload & compress error:', err);
       }
@@ -514,6 +585,31 @@ async function handleBoxPhotoUpload(visitId, files) {
     item.imageData = item.images[0].base64Data;
     item.mimeType = item.images[0].mimeType;
   }
+
+  await dbSave('site_visits', item);
+  await loadSiteVisitLogsFromDB();
+}
+
+/**
+ * กำหนดรูปภาพที่เลือกเป็น "รูปปก (Cover Photo ⭐)" เพื่อนำไปแสดงเด่นบนหน้า Executive One-Page ของ PowerPoint
+ */
+async function setCoverPhotoForBox(visitId, photoIdx) {
+  const item = siteVisitLogsGlobal.find(i => i.id === visitId);
+  if (!item) return;
+
+  if (!Array.isArray(item.images) || item.images.length === 0) {
+    if (item.imageData) {
+      item.images = [{ base64Data: item.imageData, mimeType: item.mimeType || 'image/jpeg', isCover: true }];
+    } else {
+      return;
+    }
+  }
+
+  const isAlreadyCover = Boolean(item.images[photoIdx]?.isCover);
+  item.images = item.images.map((img, idx) => ({
+    ...img,
+    isCover: isAlreadyCover ? false : (idx === photoIdx)
+  }));
 
   await dbSave('site_visits', item);
   await loadSiteVisitLogsFromDB();
@@ -571,11 +667,22 @@ function handleSiteVisitFilesSelected(files) {
   renderSiteImagesThumbnails();
 }
 
+function revokePreviewObjectUrls() {
+  previewObjectUrlsCache.forEach(url => {
+    try {
+      URL.revokeObjectURL(url);
+    } catch (_) {}
+  });
+  previewObjectUrlsCache = [];
+}
+
 function renderSiteImagesThumbnails() {
   const container = document.getElementById('selectedImagesPreviewContainer');
   const grid = document.getElementById('siteImagesThumbnailGrid');
   const countEl = document.getElementById('selectedImagesCount');
   if (!container || !grid) return;
+
+  revokePreviewObjectUrls();
 
   if (selectedSiteFiles.length === 0) {
     container.classList.add('hidden');
@@ -588,6 +695,7 @@ function renderSiteImagesThumbnails() {
 
   grid.innerHTML = selectedSiteFiles.map((f, idx) => {
     const url = URL.createObjectURL(f);
+    previewObjectUrlsCache.push(url);
     return `
       <div class="thumbnail-preview">
         <img src="${url}" alt="preview">
@@ -755,7 +863,7 @@ async function callGeminiFlashLiteVision(imgObjs, targetProjectObj) {
 
   const resData = await response.json();
   const rawText = resData.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
-  
+
   try {
     const cleanJsonStr = rawText.replace(/```json/gi, '').replace(/```/g, '').trim();
     return JSON.parse(cleanJsonStr);
@@ -772,6 +880,7 @@ async function callGeminiFlashLiteVision(imgObjs, targetProjectObj) {
 
 async function loadSiteVisitLogsFromDB() {
   siteVisitLogsGlobal = await dbGetAll('site_visits');
+  updateSiteVisitStorageBadge(siteVisitLogsGlobal);
   renderWeeklySiteVisitDashboard();
 }
 
@@ -785,11 +894,61 @@ async function deleteSingleSiteVisit(id) {
 }
 
 // ==========================================
-// ระบบแก้ไขข้อความรายงาน (Edit Summary Modal)
+// ระบบเพิ่มรายงานแบบกรอกเอง (Manual Entry) & แก้ไขข้อความรายงาน (Edit Modal)
 // ==========================================
+function openManualSiteVisitModal() {
+  const titleEl = document.getElementById('editSiteVisitModalTitle');
+  const subtitleEl = document.getElementById('editSiteVisitModalSubtitle');
+  const saveBtnEl = document.getElementById('saveEditSiteVisitBtn');
+
+  if (titleEl) titleEl.textContent = 'เพิ่มรายงานหน้างานใหม่ (Manual Entry)';
+  if (subtitleEl) subtitleEl.textContent = 'จดบันทึกความคืบหน้า แผนเรียกสินค้า และความเสี่ยงได้ทันที (แนบรูปเพิ่มทีหลังได้)';
+  if (saveBtnEl) saveBtnEl.innerHTML = '<span>➕</span> บันทึกรายงานใหม่';
+
+  const currentDateStr = new Date().toLocaleDateString('th-TH', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric'
+  });
+
+  let defaultProjName = '';
+  let defaultProjId = '';
+  if (selectedMasterProject !== 'all') {
+    const proj = projectsMapGlobal[selectedMasterProject];
+    if (proj) {
+      defaultProjName = proj.name || '';
+      defaultProjId = proj.id || '';
+    } else {
+      defaultProjName = selectedMasterProject;
+    }
+  }
+
+  document.getElementById('editVisitId').value = '';
+  document.getElementById('editProjectName').value = defaultProjName;
+  document.getElementById('editProjectId').value = defaultProjId;
+  document.getElementById('editContractor').value = '';
+  document.getElementById('editVisitDate').value = currentDateStr;
+  document.getElementById('editRiskLevel').value = 'Low';
+  document.getElementById('editSiteProgress').value = '';
+  document.getElementById('editMaterialForecast').value = '';
+  document.getElementById('editIssuesAndRisks').value = 'หน้างานดำเนินไปตามแผนงานปกติ';
+  document.getElementById('editNextWeekActions').value = '';
+
+  const modal = document.getElementById('editSiteVisitModal');
+  if (modal) modal.classList.remove('hidden');
+}
+
 function openEditSiteVisitModal(id) {
   const item = siteVisitLogsGlobal.find(i => i.id === id);
   if (!item) return;
+
+  const titleEl = document.getElementById('editSiteVisitModalTitle');
+  const subtitleEl = document.getElementById('editSiteVisitModalSubtitle');
+  const saveBtnEl = document.getElementById('saveEditSiteVisitBtn');
+
+  if (titleEl) titleEl.textContent = 'แก้ไขข้อมูลรายงานหน้างาน';
+  if (subtitleEl) subtitleEl.textContent = 'ปรับแต่งข้อความ ความคืบหน้า และแผนงานได้โดยตรง';
+  if (saveBtnEl) saveBtnEl.innerHTML = '<span>💾</span> บันทึกการแก้ไข';
 
   document.getElementById('editVisitId').value = item.id;
   document.getElementById('editProjectName').value = item.projectName || '';
@@ -812,19 +971,59 @@ function closeEditSiteVisitModal() {
 }
 
 async function saveEditSiteVisit() {
-  const id = parseInt(document.getElementById('editVisitId').value, 10);
+  const rawId = (document.getElementById('editVisitId')?.value || '').trim();
+  const projectNameVal = document.getElementById('editProjectName').value.trim();
+
+  if (!projectNameVal) {
+    alert('กรุณาระบุชื่อโครงการ');
+    return;
+  }
+
+  const projectIdVal = document.getElementById('editProjectId').value.trim();
+  const contractorVal = document.getElementById('editContractor').value.trim() || '-';
+  const visitDateVal = document.getElementById('editVisitDate').value.trim() || new Date().toLocaleDateString('th-TH');
+  const riskLevelVal = document.getElementById('editRiskLevel').value || 'Low';
+  const siteProgressVal = document.getElementById('editSiteProgress').value.trim() || '-';
+  const materialForecastVal = document.getElementById('editMaterialForecast').value.trim() || '-';
+  const issuesAndRisksVal = document.getElementById('editIssuesAndRisks').value.trim() || '-';
+  const nextWeekActionsVal = document.getElementById('editNextWeekActions').value.trim() || '-';
+
+  if (!rawId) {
+    // โหมดสร้างรายงานใหม่ (Manual Entry)
+    const newLog = {
+      projectId: projectIdVal,
+      projectName: projectNameVal,
+      contractor: contractorVal,
+      visitDate: visitDateVal,
+      siteProgress: siteProgressVal,
+      materialForecast: materialForecastVal,
+      issuesAndRisks: issuesAndRisksVal,
+      nextWeekActions: nextWeekActionsVal,
+      riskLevel: riskLevelVal,
+      images: [],
+      imageData: '',
+      mimeType: '',
+      createdAt: new Date().toISOString()
+    };
+    await dbSave('site_visits', newLog);
+    await loadSiteVisitLogsFromDB();
+    closeEditSiteVisitModal();
+    return;
+  }
+
+  const id = parseInt(rawId, 10);
   const item = siteVisitLogsGlobal.find(i => i.id === id);
   if (!item) return;
 
-  item.projectName = document.getElementById('editProjectName').value.trim();
-  item.projectId = document.getElementById('editProjectId').value.trim();
-  item.contractor = document.getElementById('editContractor').value.trim();
-  item.visitDate = document.getElementById('editVisitDate').value.trim();
-  item.riskLevel = document.getElementById('editRiskLevel').value;
-  item.siteProgress = document.getElementById('editSiteProgress').value.trim();
-  item.materialForecast = document.getElementById('editMaterialForecast').value.trim();
-  item.issuesAndRisks = document.getElementById('editIssuesAndRisks').value.trim();
-  item.nextWeekActions = document.getElementById('editNextWeekActions').value.trim();
+  item.projectName = projectNameVal;
+  item.projectId = projectIdVal;
+  item.contractor = contractorVal;
+  item.visitDate = visitDateVal;
+  item.riskLevel = riskLevelVal;
+  item.siteProgress = siteProgressVal;
+  item.materialForecast = materialForecastVal;
+  item.issuesAndRisks = issuesAndRisksVal;
+  item.nextWeekActions = nextWeekActionsVal;
 
   await dbSave('site_visits', item);
   await loadSiteVisitLogsFromDB();
@@ -843,9 +1042,7 @@ function exportSiteVisitsToExcel() {
 
   let list = siteVisitLogsGlobal;
   if (selectedMasterProject !== 'all') {
-    list = siteVisitLogsGlobal.filter(item => {
-      return item.projectId === selectedMasterProject || item.projectName === selectedMasterProject;
-    });
+    list = siteVisitLogsGlobal.filter(item => doesVisitMatchMasterProject(item));
   }
 
   if (list.length === 0) {
@@ -882,7 +1079,7 @@ function exportSiteVisitsToExcel() {
 }
 
 /**
- * Render รายการรายงานหน้างาน พร้อมปุ่มอัปโหลดรูปประจำกล่อง และปุ่มลบเฉพาะรูป
+ * Render รายการรายงานหน้างาน พร้อม Mini-KPI โครงการ, ปุ่มตั้งรูปปก ⭐, ปุ่มอัปโหลดรูปประจำกล่อง และ Lightbox แบบไม่ฝัง Base64
  */
 function renderWeeklySiteVisitDashboard() {
   const emptyState = document.getElementById('weeklyEmptyState');
@@ -896,9 +1093,7 @@ function renderWeeklySiteVisitDashboard() {
 
   let list = siteVisitLogsGlobal;
   if (selectedMasterProject !== 'all') {
-    list = siteVisitLogsGlobal.filter(item => {
-      return item.projectId === selectedMasterProject || item.projectName === selectedMasterProject;
-    });
+    list = siteVisitLogsGlobal.filter(item => doesVisitMatchMasterProject(item));
   }
 
   if (list.length === 0) {
@@ -907,7 +1102,7 @@ function renderWeeklySiteVisitDashboard() {
       emptyState.innerHTML = `
         <span class="text-3xl">🔍</span>
         <p class="text-sm font-semibold text-slate-700 mt-2">ไม่พบประวัติการเข้าเยี่ยมสำหรับโครงการนี้</p>
-        <p class="text-xs text-slate-400 mt-0.5">โปรดเลือกโครงการอื่น หรือเพิ่มรูปภาพรายงานใหม่</p>
+        <p class="text-xs text-slate-400 mt-0.5">โปรดเลือกโครงการอื่น หรือกดเพิ่มรูปภาพ/รายงานใหม่</p>
       `;
     }
     if (cardsGrid) cardsGrid.classList.add('hidden');
@@ -930,16 +1125,41 @@ function renderWeeklySiteVisitDashboard() {
         riskText = 'เฝ้าระวัง (Medium Risk)';
       }
 
+      // ดึง Mini-KPI ยอดขายของโครงการนี้มาแสดงเชื่อมโยงกับการ์ดหน้างาน
+      let miniKpiHtml = '';
+      if (typeof getProjectSalesMiniKpi === 'function') {
+        const kpi = getProjectSalesMiniKpi(item.projectId, item.projectName);
+        if (kpi && kpi.hasData) {
+          const inactiveBadge = kpi.inactiveCount > 0
+            ? `<span class="ml-1 px-1.5 py-0.2 rounded bg-rose-100 text-rose-700 text-[9px] font-bold">ยอดหาย ${kpi.inactiveCount}</span>`
+            : '';
+          miniKpiHtml = `
+            <div class="site-mini-kpi mt-3 text-[11px]">
+              <div>
+                <div class="text-[10px] text-slate-400">โอกาส (Ropp)</div>
+                <div class="font-bold text-slate-800 tabular-nums truncate">${formatNumber(kpi.ropp)}</div>
+              </div>
+              <div>
+                <div class="text-[10px] text-slate-400">ยอดจริง (${escapeHtml(kpi.sourceLabel)})</div>
+                <div class="font-bold text-emerald-600 tabular-nums truncate">${formatNumber(kpi.act)}</div>
+              </div>
+              <div>
+                <div class="text-[10px] text-slate-400">% Realized ${inactiveBadge}</div>
+                <div class="font-bold text-indigo-600 tabular-nums">${kpi.rate.toFixed(1)}% <span class="text-[9px] font-normal text-slate-400">(${kpi.unitSuffix})</span></div>
+              </div>
+            </div>
+          `;
+        }
+      }
+
       // ดึงรูปภาพหน้างานทั้งหมดของกล่องนี้
       const imagesList = (item.images && item.images.length > 0)
         ? item.images
-        : (item.imageData ? [{ base64Data: item.imageData, mimeType: item.mimeType || 'image/jpeg' }] : []);
+        : (item.imageData ? [{ base64Data: item.imageData, mimeType: item.mimeType || 'image/jpeg', isCover: true }] : []);
 
       let photoHtml = '';
-      const jsName = escapeJsString(item.projectName);
 
       if (imagesList.length === 0) {
-        // เมื่อยังไม่มีรูปหน้างานในกล่อง แสดงปุ่มให้อัปโหลดเพิ่มรูปได้ทันที
         photoHtml = `
           <div class="mt-3">
             <div class="p-3.5 rounded-xl border border-dashed border-sky-300 hover:border-sky-500 bg-sky-50/30 hover:bg-sky-50/70 flex items-center justify-between cursor-pointer transition-all"
@@ -958,7 +1178,6 @@ function renderWeeklySiteVisitDashboard() {
           </div>
         `;
       } else {
-        // แสดงรูปภาพแบบ Grid พร้อมปุ่มลบรูป (×) และปุ่มเพิ่มรูป
         const gridColsClass = imagesList.length === 1 ? 'grid-cols-1' : 'grid-cols-2';
         const imgHeightClass = imagesList.length === 1 ? 'h-52 sm:h-60' : 'h-36 sm:h-44';
 
@@ -973,15 +1192,23 @@ function renderWeeklySiteVisitDashboard() {
             </div>
             <div class="grid ${gridColsClass} gap-2">
               ${imagesList.map((imgObj, pIdx) => {
-                const jsBase64 = escapeJsString(imgObj.base64Data);
+                const isCover = Boolean(imgObj.isCover);
+                const mime = imgObj.mimeType || 'image/jpeg';
                 return `
-                  <div class="rounded-xl overflow-hidden border border-slate-200 bg-slate-100 relative group cursor-pointer shadow-sm"
-                       onclick="openImageLightbox('${jsBase64}', '${jsName} (รูปที่ ${pIdx + 1})')">
-                    <img src="data:${imgObj.mimeType || 'image/jpeg'};base64,${imgObj.base64Data}" alt="Site Photo"
+                  <div class="rounded-xl overflow-hidden border ${isCover ? 'border-amber-400 ring-2 ring-amber-300/60' : 'border-slate-200'} bg-slate-100 relative group cursor-pointer shadow-sm"
+                       onclick="openImageLightboxByIndex(${item.id}, ${pIdx})">
+                    <img src="data:${mime};base64,${imgObj.base64Data}" alt="Site Photo"
                          class="w-full ${imgHeightClass} object-cover group-hover:scale-105 transition-transform duration-200">
                     <div class="absolute inset-0 bg-slate-900/30 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-1 text-white text-[11px] font-semibold backdrop-blur-[1px]">
                       <span>🔍 ซูมภาพ</span>
                     </div>
+                    <!-- ปุ่มตั้งเป็นรูปปกสำหรับ PPTX One-Page -->
+                    <button type="button"
+                            onclick="event.stopPropagation(); setCoverPhotoForBox(${item.id}, ${pIdx})"
+                            title="${isCover ? 'รูปปกสำหรับสไลด์ One-Page (คลิกเพื่อยกเลิก)' : 'ตั้งเป็นรูปปกสำหรับสไลด์ One-Page'}"
+                            class="cover-photo-btn ${isCover ? 'is-cover' : ''}">
+                      <span>${isCover ? '⭐ ปก' : '☆ ตั้งปก'}</span>
+                    </button>
                     <!-- ปุ่มลบเฉพาะรูปนี้ -->
                     <button type="button"
                             onclick="event.stopPropagation(); deleteSinglePhotoFromBox(${item.id}, ${pIdx})"
@@ -1003,7 +1230,7 @@ function renderWeeklySiteVisitDashboard() {
             <!-- Header การ์ด พร้อมปุ่มลบกล่องนี้ -->
             <div class="flex items-start justify-between gap-2 border-b border-slate-100 pb-3">
               <div>
-                <div class="flex items-center gap-1.5">
+                <div class="flex items-center gap-1.5 flex-wrap">
                   <span class="text-base font-bold text-slate-900">${escapeHtml(item.projectName)}</span>
                   ${item.projectId && item.projectId !== '-' ? `<span class="bg-sky-50 text-sky-700 text-[10px] font-mono px-2 py-0.5 rounded font-semibold">${escapeHtml(item.projectId)}</span>` : ''}
                 </div>
@@ -1022,6 +1249,9 @@ function renderWeeklySiteVisitDashboard() {
               </div>
             </div>
 
+            <!-- Mini-KPI ยอดขายโครงการ -->
+            ${miniKpiHtml}
+
             <!-- โซนรูปถ่ายหน้างานประจำกล่อง -->
             ${photoHtml}
 
@@ -1029,7 +1259,7 @@ function renderWeeklySiteVisitDashboard() {
             <div class="mt-3 space-y-2 text-xs">
               <div class="bg-slate-50 p-2.5 rounded-lg border border-slate-100">
                 <div class="font-bold text-slate-700 flex items-center gap-1.5 mb-1">
-                  <span>🏗️</span> ความคืบหน้า & การใช้งานสินค้า:
+                  <span>🏗️</span> ความคืบหน้า &amp; การใช้งานสินค้า:
                 </div>
                 <p class="text-slate-600 leading-relaxed whitespace-pre-line">${escapeHtml(item.siteProgress || '-')}</p>
               </div>
@@ -1080,12 +1310,31 @@ function renderWeeklySiteVisitDashboard() {
   }
 }
 
-function openImageLightbox(base64Data, caption) {
+/**
+ * เปิด Lightbox โดยอ้างอิงจาก visitId และ photoIdx แทนการฝัง Base64 ลงใน onclick (ลดขนาด DOM)
+ */
+function openImageLightboxByIndex(visitId, photoIdx) {
+  const item = siteVisitLogsGlobal.find(i => i.id === visitId);
+  if (!item) return;
+
+  const imagesList = (item.images && item.images.length > 0)
+    ? item.images
+    : (item.imageData ? [{ base64Data: item.imageData, mimeType: item.mimeType || 'image/jpeg' }] : []);
+
+  const imgObj = imagesList[photoIdx];
+  if (!imgObj || !imgObj.base64Data) return;
+
+  const caption = `${item.projectName || 'รูปถ่ายหน้างาน'} (รูปที่ ${photoIdx + 1}/${imagesList.length})`;
+  openImageLightbox(imgObj.base64Data, caption, imgObj.mimeType || 'image/jpeg');
+}
+
+function openImageLightbox(base64Data, caption, mimeType = 'image/jpeg') {
   const modal = document.getElementById('imageLightboxModal');
   const img = document.getElementById('lightboxImage');
   const cap = document.getElementById('lightboxCaption');
   if (modal && img) {
-    img.src = `data:image/jpeg;base64,${base64Data}`;
+    const cleanB64 = String(base64Data || '').replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, '');
+    img.src = `data:${mimeType || 'image/jpeg'};base64,${cleanB64}`;
     if (cap) cap.textContent = caption || 'รูปถ่ายหน้างาน';
     modal.classList.remove('hidden');
   }
@@ -1104,7 +1353,12 @@ function copyWeeklySummaryText() {
 
   let list = siteVisitLogsGlobal;
   if (selectedMasterProject !== 'all') {
-    list = siteVisitLogsGlobal.filter(i => i.projectId === selectedMasterProject || i.projectName === selectedMasterProject);
+    list = siteVisitLogsGlobal.filter(i => doesVisitMatchMasterProject(i));
+  }
+
+  if (list.length === 0) {
+    alert('ไม่พบข้อมูลสรุปหน้างานสำหรับโครงการที่เลือก');
+    return;
   }
 
   let text = `📢 สรุปรายงานหน้างานและแผนสินค้าประจำสัปดาห์\n---------------------------------------\n`;
@@ -1147,6 +1401,7 @@ async function clearSiteVisitData() {
   if (!confirm('ต้องการล้างข้อมูลประวัติรายงานหน้างานทั้งหมดใช่หรือไม่?')) return;
   await dbClearStore('site_visits');
   siteVisitLogsGlobal = [];
+  updateSiteVisitStorageBadge([]);
   renderWeeklySiteVisitDashboard();
   alert('ล้างข้อมูลเรียบร้อยแล้ว');
 }
@@ -1155,3 +1410,7 @@ window.openCompressExistingPhotosModal = openCompressExistingPhotosModal;
 window.closeCompressExistingPhotosModal = closeCompressExistingPhotosModal;
 window.updateCompressPhotosModalStats = updateCompressPhotosModalStats;
 window.executeCompressExistingPhotos = executeCompressExistingPhotos;
+window.openManualSiteVisitModal = openManualSiteVisitModal;
+window.setCoverPhotoForBox = setCoverPhotoForBox;
+window.openImageLightboxByIndex = openImageLightboxByIndex;
+window.updateSiteVisitStorageBadge = updateSiteVisitStorageBadge;

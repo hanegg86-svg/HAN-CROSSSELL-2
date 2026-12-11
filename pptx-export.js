@@ -1,15 +1,14 @@
-
 /**
- * PowerPoint Export Module (pptx-export.js) — Executive Edition
+ * PowerPoint Export Module (pptx-export.js) — Executive Edition (v31)
  * สร้างไฟล์ PowerPoint (.pptx) ด้วย PptxGenJS แบบ Widescreen 16:9 ดีไซน์ระดับผู้บริหารทีมขาย
- * คงฟังก์ชันการทำงานเดิมทั้งหมด 100%:
+ * คงฟังก์ชันการทำงานเดิมทั้งหมด 100% พร้อมปรับปรุง v31:
  * - เลือกโครงการแบบ Multi-Select (1 โครงการ, หลายโครงการ หรือทั้งหมด)
  * - ตัดชื่อโครงการที่ยาวเกิน 20 ตัวอักษรเหลือ 20 ตัวอักษรในหัวข้อสไลด์เพื่อไม่ให้ล้นขอบ
- * - หน้าสรุปรวม Site Visit ทั้งหมดใน 1 หน้า (Executive One-Page Summary)
+ * - หน้าสรุปรวม Site Visit ทั้งหมดใน 1 หน้า (Executive One-Page Summary) โดยดึง "รูปปก (⭐ Cover Photo)" ขึ้นมาก่อนอัตโนมัติ
  * - ตัวเลือก AI (gemini-3.5-flash-lite) สรุปรวม Site Report รายโครงการให้เหลือ 1 หน้าสไลด์
- * - แสดงวันที่เข้าตรวจครบทุกวันจากรายงานย่อยทั้งหมดในโครงการ
- * - สไลด์ตาราง Matrix คาดการณ์ยอดขาย, Off-screen Chart.js ความละเอียดสูง, และ KPI Overview
- * - รองรับสินค้าจาก MATERIALNAME (ช่อง O) ของไฟล์ Dealer ที่ไม่มี App Name / Prd Group
+ * - แสดงวันที่เข้าตรวจครบทุกวันจากรายงานย่อยทั้งหมดในโครงการ และเพิ่มแถบ Mini-KPI ยอดขายโครงการบนสไลด์ Site Report
+ * - อัปเกรดกราฟรายเดือน (Off-screen Chart.js ความละเอียดสูง) เป็น Combo Chart (Bar + Line % Realized แกนขวา)
+ * - สไลด์ตาราง Matrix คาดการณ์ยอดขาย, KPI Overview และรองรับสินค้าจาก MATERIALNAME (ช่อง O) ของไฟล์ Dealer
  */
 
 let pptxAvailableProjectsList = []; // [{ key, id, name }]
@@ -434,7 +433,7 @@ async function prepareSummarizedSiteVisitsForPptx(visits, statusTextEl) {
     group.items.forEach(item => {
       const itemImgs = (item.images && item.images.length > 0)
         ? item.images
-        : (item.imageData ? [{ base64Data: item.imageData, mimeType: item.mimeType || 'image/jpeg' }] : []);
+        : (item.imageData ? [{ base64Data: item.imageData, mimeType: item.mimeType || 'image/jpeg', isCover: false }] : []);
 
       itemImgs.forEach(imgObj => {
         if (!imgObj || !imgObj.base64Data) return;
@@ -444,11 +443,15 @@ async function prepareSummarizedSiteVisitsForPptx(visits, statusTextEl) {
           seenImageKeys.add(fingerprint);
           combinedImages.push({
             base64Data: cleanB64,
-            mimeType: imgObj.mimeType || 'image/jpeg'
+            mimeType: imgObj.mimeType || 'image/jpeg',
+            isCover: Boolean(imgObj.isCover)
           });
         }
       });
     });
+
+    // จัดลำดับรูปที่ติดดาวเป็นรูปปก (isCover) ขึ้นมาก่อน
+    combinedImages.sort((a, b) => (b.isCover ? 1 : 0) - (a.isCover ? 1 : 0));
 
     const summarizedItem = await summarizeSingleProjectGroupWithAI(group, combinedImages, activeKey);
     finalSlidesData.push(summarizedItem);
@@ -630,6 +633,10 @@ function extractFallbackProductsForProject(projectId, projectName, combinedText)
   };
 }
 
+/**
+ * คัดเลือกรูปถ่ายหน้างาน 3 ภาพสำหรับ Executive One-Page Gallery
+ * โดยให้สิทธิ์ "รูปปก (isCover ⭐)" ขึ้นเป็นลำดับแรกของแต่ละโครงการ
+ */
 function collectOnePageGalleryPhotos(visits) {
   const groups = groupVisitsByProjectForPptx(visits);
   const perProjectQueues = [];
@@ -644,7 +651,7 @@ function collectOnePageGalleryPhotos(visits) {
     sortedItems.forEach(item => {
       const imgs = (Array.isArray(item.images) && item.images.length > 0)
         ? item.images
-        : (item.imageData ? [{ base64Data: item.imageData, mimeType: item.mimeType || 'image/jpeg' }] : []);
+        : (item.imageData ? [{ base64Data: item.imageData, mimeType: item.mimeType || 'image/jpeg', isCover: false }] : []);
 
       imgs.forEach(imgObj => {
         if (!imgObj || !imgObj.base64Data) return;
@@ -655,6 +662,7 @@ function collectOnePageGalleryPhotos(visits) {
           projPhotos.push({
             base64Data: cleanB64,
             mimeType: imgObj.mimeType || 'image/jpeg',
+            isCover: Boolean(imgObj.isCover),
             projectName: group.projectName,
             projectId: group.projectId || '',
             visitDate: item.visitDate || ''
@@ -663,10 +671,16 @@ function collectOnePageGalleryPhotos(visits) {
       });
     });
 
+    // เรียงให้รูปที่ติดดาวเป็นรูปปก (isCover) อยู่ลำดับแรกสุดของโครงการนั้น
+    projPhotos.sort((a, b) => (b.isCover ? 1 : 0) - (a.isCover ? 1 : 0));
+
     if (projPhotos.length > 0) {
       perProjectQueues.push(projPhotos);
     }
   });
+
+  // จัดลำดับคิวโครงการที่มีรูปปก (isCover) ขึ้นมาก่อน
+  perProjectQueues.sort((qA, qB) => (qB[0]?.isCover ? 1 : 0) - (qA[0]?.isCover ? 1 : 0));
 
   const selectedPhotos = [];
   let round = 0;
@@ -1112,8 +1126,8 @@ function collectAvailableChartConfigs() {
     {
       id: 'dealerCompMonthlyChart',
       available: hasParsedRows && Array.isArray(allMonthHeadersGlobal) && allMonthHeadersGlobal.length > 0,
-      title: `Ropp vs Dealer Actual รายเดือน (${dealerUnitText})`,
-      subtitle: `เปรียบเทียบโอกาสขาย (Ropp) กับยอดขายจริง (Actual) แยกรายเดือน${dealerPeriodSuffix}`,
+      title: `Ropp vs Dealer Actual & % Realized รายเดือน (${dealerUnitText})`,
+      subtitle: `เปรียบเทียบโอกาสขาย (Ropp) กับยอดขายจริง (Actual) พร้อมเส้นอัตราความสำเร็จ (% Realized)${dealerPeriodSuffix}`,
       category: 'Actual Performance'
     },
     {
@@ -1355,7 +1369,8 @@ function addForecastMatrixSlides(pptx) {
 }
 
 /**
- * สร้างภาพ PNG ความละเอียดสูง (1400x620) จาก Chart.js พร้อม Executive Insight Summary
+ * สร้างภาพ PNG ความละเอียดสูง (1400x600) จาก Chart.js พร้อม Executive Insight Summary
+ * อัปเกรด dealerCompMonthlyChart เป็น Combo Chart (Bar + Line % Realized บนแกนขวา)
  */
 function renderOffscreenChartPngForSelectedProjects(chartId) {
   if (!parsedDataRowsGlobal || parsedDataRowsGlobal.length === 0) return null;
@@ -1441,13 +1456,33 @@ function renderOffscreenChartPngForSelectedProjects(chartId) {
       const ratio = sumRopp > 0 ? ((sumAct / sumRopp) * 100).toFixed(1) : '0.0';
       insightText = `สรุปช่วงเวลาที่เลือก: โอกาสรวม (Ropp) ${formatNumber(sumRopp)} ${unitSuffix}  |  ยอดขายจริง (Actual) ${formatNumber(sumAct)} ${unitSuffix}  (Realized ${ratio}%)`;
 
+      const monthlyRateArr = selectedMonthHeaders.map((_, idx) => {
+        const r = monthlyRoppArr[idx] || 0;
+        const a = monthlyDealerActArr[idx] || 0;
+        if (r > 0) return Number(((a / r) * 100).toFixed(1));
+        return a > 0 ? 100 : 0;
+      });
+
       chartConfig = {
         type: 'bar',
         data: {
           labels: selectedMonthHeaders.map(m => m.monthYear),
           datasets: [
-            { label: `โอกาส (Ropp - ${unitSuffix})`, data: monthlyRoppArr, backgroundColor: '#60a5fa', borderRadius: 6, barPercentage: 0.72 },
-            { label: `ยอดขายจริง (Actual - ${unitSuffix})`, data: monthlyDealerActArr, backgroundColor: '#059669', borderRadius: 6, barPercentage: 0.72 }
+            { type: 'bar', label: `โอกาส (Ropp - ${unitSuffix})`, data: monthlyRoppArr, backgroundColor: '#60a5fa', borderRadius: 6, barPercentage: 0.72, yAxisID: 'y', order: 2 },
+            { type: 'bar', label: `ยอดขายจริง (Actual - ${unitSuffix})`, data: monthlyDealerActArr, backgroundColor: '#059669', borderRadius: 6, barPercentage: 0.72, yAxisID: 'y', order: 3 },
+            {
+              type: 'line',
+              label: '% Realized',
+              data: monthlyRateArr,
+              borderColor: '#f59e0b',
+              backgroundColor: '#f59e0b',
+              borderWidth: 3,
+              pointRadius: 4.5,
+              tension: 0.25,
+              fill: false,
+              yAxisID: 'y1',
+              order: 1
+            }
           ]
         },
         options: {
@@ -1456,7 +1491,15 @@ function renderOffscreenChartPngForSelectedProjects(chartId) {
           plugins: { legend: { position: 'top', align: 'end', labels: { boxWidth: 14, padding: 16, font: { family: 'Tahoma', size: 13 } } } },
           scales: {
             x: { grid: { display: false }, ticks: { font: { family: 'Tahoma', size: 12 }, color: '#475569' } },
-            y: { grid: commonGridOpt, ticks: { font: { family: 'Tahoma', size: 12 }, color: '#475569', callback: (v) => v.toLocaleString() } }
+            y: { type: 'linear', position: 'left', grid: commonGridOpt, ticks: { font: { family: 'Tahoma', size: 12 }, color: '#475569', callback: (v) => v.toLocaleString() } },
+            y1: {
+              type: 'linear',
+              position: 'right',
+              min: 0,
+              suggestedMax: 100,
+              grid: { drawOnChartArea: false },
+              ticks: { font: { family: 'Tahoma', size: 12 }, color: '#d97706', callback: (v) => `${v}%` }
+            }
           }
         }
       };
@@ -2492,42 +2535,81 @@ function buildSiteReportSlides(pptx, visits, includeSectionDivider, onePageSumma
       fontFace: PPTX_THEME.font, fontSize: 9.5, bold: true, color: riskColor, align: 'center', valign: 'middle'
     });
 
-    const imagesList = (item.images && item.images.length > 0)
-      ? item.images
-      : (item.imageData ? [{ base64Data: item.imageData, mimeType: item.mimeType || 'image/jpeg' }] : []);
+    // ดึง Mini-KPI ยอดขายของโครงการนี้มาแสดงเชื่อมโยงด้านบนสไลด์
+    const miniKpi = typeof getProjectSalesMiniKpi === 'function'
+      ? getProjectSalesMiniKpi(item.projectId, item.projectName)
+      : null;
+    const showMiniKpi = Boolean(miniKpi && miniKpi.hasData);
+
+    let contentStartY = 1.05;
+    let contentTotalH = 6.035;
+
+    if (showMiniKpi) {
+      const kpiStripY = 1.00;
+      const kpiStripH = 0.39;
+      slide.addShape(pptx.ShapeType.roundRect, {
+        x: 0.45, y: kpiStripY, w: 12.43, h: kpiStripH,
+        fill: { color: PPTX_THEME.white },
+        line: { color: PPTX_THEME.borderLight, width: 1 }
+      });
+      slide.addShape(pptx.ShapeType.rect, {
+        x: 0.45, y: kpiStripY, w: 0.07, h: kpiStripH,
+        fill: { color: PPTX_THEME.indigo }
+      });
+
+      const inactivePart = miniKpi.inactiveCount > 0 ? `   |   สินค้ายอดหาย >2 ด.: ${miniKpi.inactiveCount} รายการ` : '';
+      slide.addText(
+        `PROJECT SALES KPI:   โอกาส (Ropp) ${formatNumber(miniKpi.ropp)} ${miniKpi.unitSuffix}   |   ยอดขายจริง (${miniKpi.sourceLabel}) ${formatNumber(miniKpi.act)} ${miniKpi.unitSuffix}   |   โอกาสคงเหลือ ${formatNumber(miniKpi.gap)} ${miniKpi.unitSuffix}   |   Realized ${miniKpi.rate.toFixed(1)}%${inactivePart}`,
+        {
+          x: 0.62, y: kpiStripY, w: 12.16, h: kpiStripH,
+          fontFace: PPTX_THEME.font, fontSize: 8.8, bold: true, color: PPTX_THEME.slate800, valign: 'middle'
+        }
+      );
+
+      contentStartY = 1.48;
+      contentTotalH = 5.605;
+    }
+
+    const rawImagesList = (item.images && item.images.length > 0)
+      ? [...item.images]
+      : (item.imageData ? [{ base64Data: item.imageData, mimeType: item.mimeType || 'image/jpeg', isCover: false }] : []);
+
+    // เรียงรูปปก (isCover ⭐) ขึ้นเป็นรูปแรกในกรอบรูปภาพ
+    const imagesList = rawImagesList.sort((a, b) => (b?.isCover ? 1 : 0) - (a?.isCover ? 1 : 0));
 
     const hasPhotos = imagesList.length > 0;
     const leftPanelW = hasPhotos ? 6.45 : 12.43;
 
     // 4 Clean White Cards with Color-coded Left Accent Stripe
+    const sectionHeights = showMiniKpi ? [1.45, 1.34, 1.25, 1.25] : [1.58, 1.44, 1.35, 1.35];
     const sections = [
       {
         title: '1. ความคืบหน้า & การใช้งานสินค้า',
         body: item.siteProgress || '-',
         accent: PPTX_THEME.slate800,
-        h: 1.58
+        h: sectionHeights[0]
       },
       {
         title: '2. แผนเรียกสินค้า (Material Forecast)',
         body: item.materialForecast || '-',
         accent: PPTX_THEME.indigo,
-        h: 1.44
+        h: sectionHeights[1]
       },
       {
         title: '3. ปัญหา / ความเสี่ยงหน้างาน',
         body: item.issuesAndRisks || '-',
         accent: PPTX_THEME.rose,
-        h: 1.35
+        h: sectionHeights[2]
       },
       {
         title: '4. สิ่งที่ต้องติดตามต่อ',
         body: item.nextWeekActions || '-',
         accent: PPTX_THEME.emerald,
-        h: 1.35
+        h: sectionHeights[3]
       }
     ];
 
-    let curY = 1.05;
+    let curY = contentStartY;
     sections.forEach(sec => {
       slide.addShape(pptx.ShapeType.roundRect, {
         x: 0.45, y: curY, w: leftPanelW, h: sec.h,
@@ -2567,8 +2649,8 @@ function buildSiteReportSlides(pptx, visits, includeSectionDivider, onePageSumma
     if (hasPhotos) {
       const rightX = 7.12;
       const rightW = 5.76;
-      const rightY = 1.05;
-      const rightH = 6.035;
+      const rightY = contentStartY;
+      const rightH = contentTotalH;
 
       slide.addShape(pptx.ShapeType.roundRect, {
         x: rightX, y: rightY, w: rightW, h: rightH,

@@ -8,6 +8,7 @@
  * 4. รองรับการรวมยอด Dealer Actual เข้าโครงการหลัก (Main Project) ตามกฎการรวมโครงการ
  * 5. อัปเดตรายชื่อกลุ่มสินค้าที่เคยเกิด Actual เพื่อเชื่อมกับตัวกรองในส่วน Sales Forecast อัตโนมัติ
  * 6. หากแถวในไฟล์ Dealer ไม่มีชื่อในช่อง APP_NAME (ช่อง I) และ PRD_GROUP_NAME (ช่อง K) ให้ใช้ชื่อจากช่อง MATERIALNAME (ช่อง O) และแสดงเฉพาะยอด Actual ในกราฟโดยไม่มี Opp
+ * 7. (v31) อัปเกรดกราฟแนวโน้มรายเดือนเป็น Combo Chart (Bar + Line % Realized บนแกนขวา) และซิงค์สถานะข้อมูล/Mini-KPI อัตโนมัติ
  */
 
 function isValidDealerGroupLabel(val) {
@@ -119,12 +120,12 @@ function processDealerCSV(rows) {
 
     // ดึงชื่อหน่วยจากช่อง AM (Report_Unit) หรือ Sales_Unit
     const runitVal = (
-      r['Report_Unit'] || 
-      r['report_unit'] || 
-      r['REPORT_UNIT'] || 
-      r['Sales_Unit'] || 
-      r['sales_unit'] || 
-      r['Actual_RUNIT_NAME'] || 
+      r['Report_Unit'] ||
+      r['report_unit'] ||
+      r['REPORT_UNIT'] ||
+      r['Sales_Unit'] ||
+      r['sales_unit'] ||
+      r['Actual_RUNIT_NAME'] ||
       '-'
     ).trim();
 
@@ -202,6 +203,15 @@ function processDealerCSV(rows) {
   if (typeof updateKpiSummary === 'function') {
     updateKpiSummary();
   }
+  if (typeof updateDataReadinessStrip === 'function') {
+    updateDataReadinessStrip();
+  }
+  if (typeof renderPortfolioBubbleChart === 'function') {
+    renderPortfolioBubbleChart();
+  }
+  if (typeof renderWeeklySiteVisitDashboard === 'function') {
+    renderWeeklySiteVisitDashboard();
+  }
 
   // อัปเดตรายชื่อสินค้าที่เคยเกิด Actual สำหรับตัวกรองในส่วน Sales Forecast
   if (typeof refreshDealerActualForecastSelection === 'function') {
@@ -265,7 +275,23 @@ function renderDealerTable() {
   if (elTotalNetAmount) elTotalNetAmount.textContent = `${formatNumber(sumNetAmount)} บาท`;
 
   if (filtered.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="8" class="py-6 text-center text-slate-400">ไม่พบรายการยอดขาย Dealer ตามเงื่อนไขและตัวกรองที่เลือก</td></tr>`;
+    const hasUploadedDealer = Array.isArray(dealerRawRows) && dealerRawRows.length > 0;
+    if (!hasUploadedDealer) {
+      tbody.innerHTML = `
+        <tr>
+          <td colspan="8" class="py-8 text-center">
+            <div class="space-y-2">
+              <div class="text-slate-500 font-medium">ยังไม่ได้อัปโหลดไฟล์ยอดขายผู้แทนจำหน่าย (Dealer CSV)</div>
+              <label for="dealerFileInput" class="inline-flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold px-4 py-2 rounded-xl shadow-xs cursor-pointer transition-colors">
+                <span>🏬</span> <span>อัปโหลดไฟล์ Dealer CSV ตอนนี้</span>
+              </label>
+            </div>
+          </td>
+        </tr>
+      `;
+    } else {
+      tbody.innerHTML = `<tr><td colspan="8" class="py-6 text-center text-slate-400">ไม่พบรายการยอดขาย Dealer ตามเงื่อนไขและตัวกรองที่เลือก</td></tr>`;
+    }
     return;
   }
 
@@ -535,7 +561,15 @@ function updateDealerComparisonCharts() {
     productDealerActMap[productGroup] = (productDealerActMap[productGroup] || 0) + actVal;
   });
 
-  // กราฟ 1: Ropp vs Dealer Actual แต่ละเดือน
+  // คำนวณ % Realized รายเดือนสำหรับเส้น Combo Chart
+  const monthlyRealizeRateArr = selectedMonthHeaders.map((_, idx) => {
+    const ropp = monthlyRoppArr[idx] || 0;
+    const act = monthlyDealerActArr[idx] || 0;
+    if (ropp > 0) return Number(((act / ropp) * 100).toFixed(1));
+    return act > 0 ? 100 : 0;
+  });
+
+  // กราฟ 1: Combo Chart (Bar: Ropp vs Dealer Actual + Line: % Realized บนแกนขวา)
   const canvasMonthlyComp = document.getElementById('dealerCompMonthlyChart');
   if (canvasMonthlyComp) {
     const ctxMonthlyComp = canvasMonthlyComp.getContext('2d');
@@ -546,33 +580,76 @@ function updateDealerComparisonCharts() {
         labels: selectedMonthHeaders.map(m => m.monthYear),
         datasets: [
           {
+            type: 'bar',
             label: `โอกาส (Ropp - ${unitSuffix})`,
             data: monthlyRoppArr,
             backgroundColor: '#60a5fa',
-            borderRadius: 4
+            borderRadius: 4,
+            yAxisID: 'y',
+            order: 2
           },
           {
+            type: 'bar',
             label: `ยอดขายจริง Dealer (Actual - ${unitSuffix})`,
             data: monthlyDealerActArr,
             backgroundColor: '#059669',
-            borderRadius: 4
+            borderRadius: 4,
+            yAxisID: 'y',
+            order: 3
+          },
+          {
+            type: 'line',
+            label: '% Realized (อัตราความสำเร็จ)',
+            data: monthlyRealizeRateArr,
+            borderColor: '#f59e0b',
+            backgroundColor: '#f59e0b',
+            borderWidth: 2.5,
+            pointRadius: 3.5,
+            pointHoverRadius: 5,
+            tension: 0.25,
+            fill: false,
+            yAxisID: 'y1',
+            order: 1
           }
         ]
       },
       options: {
         responsive: true,
         maintainAspectRatio: false,
+        interaction: { mode: 'index', intersect: false },
         plugins: {
           legend: { position: 'top', labels: { boxWidth: 12, font: { family: 'Prompt' } } },
           tooltip: {
             callbacks: {
-              label: (context) => `${context.dataset.label}: ${formatNumber(context.raw)} ${unitSuffix}`
+              label: (context) => {
+                if (context.dataset.yAxisID === 'y1') {
+                  return `${context.dataset.label}: ${Number(context.raw || 0).toFixed(1)}%`;
+                }
+                return `${context.dataset.label}: ${formatNumber(context.raw)} ${unitSuffix}`;
+              }
             }
           }
         },
         scales: {
           x: { stacked: false, ticks: { font: { family: 'Prompt', size: 11 } } },
-          y: { stacked: false, ticks: { font: { family: 'Prompt' }, callback: (v) => v.toLocaleString() } }
+          y: {
+            type: 'linear',
+            position: 'left',
+            stacked: false,
+            ticks: { font: { family: 'Prompt' }, callback: (v) => v.toLocaleString() }
+          },
+          y1: {
+            type: 'linear',
+            position: 'right',
+            min: 0,
+            suggestedMax: 100,
+            grid: { drawOnChartArea: false },
+            ticks: {
+              font: { family: 'Prompt', size: 10 },
+              color: '#d97706',
+              callback: (v) => `${v}%`
+            }
+          }
         }
       }
     });

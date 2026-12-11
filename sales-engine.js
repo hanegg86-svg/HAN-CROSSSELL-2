@@ -3,7 +3,7 @@
  * จัดการข้อมูลไฟล์ยอดขายหลัก Ropp vs Act, Master Filter (โครงการ + ช่วงเวลา), KPI, ตารางโครงการ, Inactive และ Cross-sell
  * ปรับปรุง:
  * 1. เพิ่มตัวกรองช่วงเวลาหลัก (Master Period Filter) ที่ Header เชื่อมโยง 2 ทางกับช่วงเวลาของกราฟเปรียบเทียบ Ropp vs Dealer Actual
- * 2. ยอดขายจริงรวม (Total Act) และอัตราความสำเร็จคำนวณจากไฟล์ Dealer CSV (matchedDealerList) ตามโครงการและช่วงเวลาที่เลือก
+ * 2. ยอดขายจริงรวม (Total Act) และอัตราความสำเร็จคำนวณจากไฟล์ Dealer CSV (matchedDealerList) ตามโครงการและช่วงเวลาที่เลือก (พร้อม Fallback ไปใช้ยอด Sales CSV หากยังไม่อัปโหลด Dealer CSV)
  * 3. รองรับปุ่ม "รวมข้อมูลโครงการ" (ย้ายเฉพาะยอด Actual และรายงาน Site Visit เข้าโครงการหลัก)
  * 4. รองรับปุ่ม "Backup JSON" และ "Restore JSON" แบบเลือกหมวดหมู่ได้ และประกอบไฟล์แบบแบ่งส่วน (Chunked Blob Assembly)
  * 5. เชื่อมตัวกรองรายงาน Weekly แบบเลือกได้ 1 เดือนหรือหลายเดือน (Multi-Select Month Filter) เข้ากับปุ่มใน Section 1 และ Modal Export
@@ -12,6 +12,7 @@
  * 8. รองรับตัวกรองย่อยสำหรับสลับหน่วยแสดงผล (บาท / หน่วยสินค้า) แยกอิสระระหว่างกราฟ Sales Forecast และตาราง Matrix คาดการณ์ยอดขาย รวมถึงตัวกรองเฉพาะสินค้าที่เคยเกิด Actual (Dealer)
  * 9. ใช้ตารางราคาต่อหน่วยเฉพาะจากไฟล์ราคา CSV ที่อัปโหลดเท่านั้น (ไม่ใช้ราคาฝังในโค้ด)
  * 10. ซิงค์รายการสินค้าจาก MATERIALNAME (ช่อง O) ของไฟล์ Dealer เข้ากับตัวกรองกราฟเปรียบเทียบเสมอ
+ * 11. (v31) แก้บั๊กช่องค้นหา Cross-sell Modal, เพิ่มคอลัมน์โอกาสคงเหลือ (Remaining Gap), กราฟ Portfolio Quadrant Bubble Chart, Activity Dot Matrix (6 เดือนล่าสุด) ในตาราง Inactive และแถบสถานะข้อมูล/ตัวกรอง
  */
 
 function toggleMobileHeaderTools() {
@@ -41,12 +42,131 @@ function handleSalesFile(file) {
         if (dealerRawRows) {
           processDealerCSV(dealerRawRows);
         }
+        updateDataReadinessStrip();
       },
       error: function(err) {
         alert('เกิดข้อผิดพลาดในการอ่านไฟล์ยอดขาย: ' + err.message);
       }
     });
   });
+}
+
+/**
+ * อัปเดตแถบสถานะความพร้อมของข้อมูล (Data Readiness Strip) สำหรับไฟล์ 3 ชุด
+ */
+function updateDataReadinessStrip() {
+  const strip = document.getElementById('dataReadinessStrip');
+  const pillSales = document.getElementById('statusPillSales');
+  const pillDealer = document.getElementById('statusPillDealer');
+  const pillPrice = document.getElementById('statusPillPrice');
+
+  if (!strip) return;
+
+  const hasSales = Array.isArray(salesRawRows) && salesRawRows.length > 1;
+  const hasDealer = Array.isArray(dealerRawRows) && dealerRawRows.length > 0;
+  const priceCount = Object.keys(unitPrices || {}).length;
+  const hasPrice = priceCount > 0;
+
+  if (hasSales || hasDealer || hasPrice) {
+    strip.classList.remove('hidden');
+  }
+
+  if (pillSales) {
+    if (hasSales) {
+      pillSales.className = 'data-status-pill ready cursor-pointer';
+      pillSales.innerHTML = `<span>✅</span> <span>Sales CSV: ${projectList.length.toLocaleString()} โครงการ</span>`;
+    } else {
+      pillSales.className = 'data-status-pill missing cursor-pointer';
+      pillSales.innerHTML = `<span>⬆️</span> <span>Sales CSV: ยังไม่อัปโหลด</span>`;
+    }
+  }
+
+  if (pillDealer) {
+    if (hasDealer) {
+      pillDealer.className = 'data-status-pill ready cursor-pointer';
+      pillDealer.innerHTML = `<span>✅</span> <span>Dealer CSV: ${matchedDealerList.length.toLocaleString()} แถว</span>`;
+    } else {
+      pillDealer.className = 'data-status-pill missing cursor-pointer';
+      pillDealer.innerHTML = `<span>⬆️</span> <span>Dealer CSV: รออัปโหลด</span>`;
+    }
+  }
+
+  if (pillPrice) {
+    if (hasPrice) {
+      pillPrice.className = 'data-status-pill ready cursor-pointer';
+      pillPrice.innerHTML = `<span>✅</span> <span>Price CSV: ${priceCount.toLocaleString()} รายการ</span>`;
+    } else {
+      pillPrice.className = 'data-status-pill missing cursor-pointer';
+      pillPrice.innerHTML = `<span>⬆️</span> <span>Price CSV: ยังไม่ระบุราคา</span>`;
+    }
+  }
+}
+
+/**
+ * อัปเดตแถบแสดงตัวกรองที่กำลังใช้งาน (Active Filter Indicator) พร้อมปุ่มล้างตัวกรองทั้งหมด
+ */
+function updateActiveFilterStrip() {
+  const strip = document.getElementById('activeFilterStrip');
+  const chipsContainer = document.getElementById('activeFilterChipsContainer');
+  if (!strip || !chipsContainer) return;
+
+  const chips = [];
+
+  if (selectedMasterProject !== 'all') {
+    const proj = projectsMapGlobal[selectedMasterProject];
+    const pLabel = proj ? `${proj.name}${proj.id ? ` (${proj.id})` : ''}` : selectedMasterProject;
+    chips.push(`<span class="filter-active-chip">🏗️ โครงการ: ${escapeHtml(pLabel)}</span>`);
+  }
+
+  if (Array.isArray(allMonthHeadersGlobal) && allMonthHeadersGlobal.length > 0) {
+    const { startIdx, endIdx, isFullRange } = getEffectiveMasterMonthRange();
+    if (!isFullRange && allMonthHeadersGlobal[startIdx] && allMonthHeadersGlobal[endIdx]) {
+      const sLabel = allMonthHeadersGlobal[startIdx].monthYear;
+      const eLabel = allMonthHeadersGlobal[endIdx].monthYear;
+      chips.push(`<span class="filter-active-chip">📅 ช่วงเวลา: ${escapeHtml(sLabel)} – ${escapeHtml(eLabel)}</span>`);
+    }
+  }
+
+  if (typeof forecastOnlyDealerActual !== 'undefined' && forecastOnlyDealerActual) {
+    chips.push(`<span class="filter-active-chip">🔮 Forecast: เฉพาะสินค้าที่มี Actual</span>`);
+  }
+
+  if (Array.isArray(projectMergeRules) && projectMergeRules.length > 0) {
+    const mergedCount = projectMergeRules.reduce((sum, r) => sum + (r.sources ? r.sources.length : 0), 0);
+    if (mergedCount > 0) {
+      chips.push(`<span class="filter-active-chip">🔗 รวมโครงการอยู่ ${mergedCount} โครงการ</span>`);
+    }
+  }
+
+  if (chips.length > 0) {
+    chipsContainer.innerHTML = chips.join('');
+    strip.classList.remove('hidden');
+  } else {
+    chipsContainer.innerHTML = '';
+    strip.classList.add('hidden');
+  }
+}
+
+/**
+ * ล้างตัวกรองหลักทั้งหมดกลับเป็นค่าเริ่มต้น (โครงการทั้งหมด + ช่วงเวลาทั้งหมด)
+ */
+function resetAllMasterFilters() {
+  selectedMasterProject = 'all';
+  const masterProjEl = document.getElementById('masterProjectSelect');
+  if (masterProjEl) masterProjEl.value = 'all';
+
+  if (Array.isArray(allMonthHeadersGlobal) && allMonthHeadersGlobal.length > 0) {
+    selectedMasterStartMonthIdx = 0;
+    selectedMasterEndMonthIdx = allMonthHeadersGlobal.length - 1;
+    populateMasterMonthSelects();
+    syncMasterPeriodToDealerComparisonSelects();
+  }
+
+  if (salesRawRows) {
+    processSalesCSV(salesRawRows);
+  } else {
+    applyMasterProjectFilter();
+  }
 }
 
 function populateMasterMonthSelects() {
@@ -213,6 +333,19 @@ function processSalesCSV(rows) {
   }
   availableForecastMonths = futureMonthHeaders;
 
+  // หาดัชนี 6 เดือนล่าสุดที่ไม่ใช่เดือนในอนาคต สำหรับ Activity Dot Matrix ในตาราง Inactive
+  const pastOrCurrentIndices = [];
+  monthHeaders.forEach((m, idx) => {
+    let isNotFuture = true;
+    if (m.parsedDate) {
+      if (m.parsedDate.year > currentYear || (m.parsedDate.year === currentYear && m.parsedDate.month > currentMonth)) {
+        isNotFuture = false;
+      }
+    }
+    if (isNotFuture) pastOrCurrentIndices.push(idx);
+  });
+  const recent6MonthIndices = pastOrCurrentIndices.slice(-6);
+
   const dataRows = rows.slice(dataStartRowIdx);
   parsedDataRowsGlobal = dataRows;
 
@@ -352,6 +485,7 @@ function processSalesCSV(rows) {
 
   projectList = Object.values(projectsMap).map(p => {
     const rate = p.totalRopp > 0 ? (p.totalAct / p.totalRopp) * 100 : 0;
+    const remainingGap = Math.max(0, (p.totalRopp || 0) - (p.totalAct || 0));
     const boughtProducts = Object.keys(p.productsAct);
     const oppProducts = Object.entries(p.productsRopp)
       .sort((a, b) => b[1] - a[1])
@@ -360,6 +494,7 @@ function processSalesCSV(rows) {
     return {
       ...p,
       rate: rate,
+      remainingGap: remainingGap,
       boughtProducts: boughtProducts,
       topOppProducts: oppProducts.slice(0, 3)
     };
@@ -426,6 +561,11 @@ function processSalesCSV(rows) {
 
       if (inactiveMonths >= 2) {
         const avgPastAct = pastMonthsCountWithSales > 0 ? (totalPastAct / pastMonthsCountWithSales) : 0;
+        const recent6Months = recent6MonthIndices.map(mIdx => ({
+          monthYear: monthHeaders[mIdx] ? monthHeaders[mIdx].monthYear : '-',
+          val: entry.monthlyVals[mIdx] || 0
+        }));
+
         inactiveList.push({
           projectName: entry.projectName,
           projectCode: entry.projectCode,
@@ -435,7 +575,8 @@ function processSalesCSV(rows) {
           lastActVal: lastActiveActVal,
           avgPastAct: avgPastAct,
           inactiveMonths: inactiveMonths,
-          totalPastAct: totalPastAct
+          totalPastAct: totalPastAct,
+          recent6Months: recent6Months
         });
       }
     }
@@ -460,6 +601,7 @@ function processSalesCSV(rows) {
   initForecastControls();
   initDealerComparisonControls();
   updateUIUnitLabels();
+  updateDataReadinessStrip();
   applyMasterProjectFilter();
 }
 
@@ -472,6 +614,7 @@ function handlePriceFile(file) {
       complete: function(results) {
         processPriceCSV(results.data);
         dbSave('cached_files', { fileType: 'price_data', data: results.data });
+        updateDataReadinessStrip();
         alert('อัปเดตตารางราคาต่อหน่วยเรียบร้อยแล้ว');
         if (salesRawRows) {
           processSalesCSV(salesRawRows);
@@ -527,6 +670,7 @@ function populateMasterProjectSelect() {
 
 function applyMasterProjectFilter() {
   updateKpiSummary();
+  updateActiveFilterStrip();
   if (typeof renderWeeklySiteVisitDashboard === 'function') {
     renderWeeklySiteVisitDashboard();
   }
@@ -543,12 +687,14 @@ function applyMasterProjectFilter() {
   updateForecastProductChart();
   updateForecastProjectChart();
   updateForecastMatrix();
+  renderPortfolioBubbleChart();
   renderInactiveTable();
   renderProjectTable();
 }
 
 /**
- * คำนวณสรุป KPI Dashboard โดยคำนวณยอดขายจริงรวม (Total Act) จากไฟล์ Dealer CSV (matchedDealerList) ตามโครงการและช่วงเวลาหลักที่เลือก
+ * คำนวณสรุป KPI Dashboard โดยคำนวณยอดขายจริงรวม (Total Act) จากไฟล์ Dealer CSV (matchedDealerList)
+ * และหากยังไม่ได้อัปโหลดไฟล์ Dealer CSV จะ Fallback ไปแสดงยอด Actual จากไฟล์ Sales CSV พร้อมป้ายระบุแหล่งข้อมูล
  */
 function updateKpiSummary() {
   let filteredRopp = 0;
@@ -557,54 +703,209 @@ function updateKpiSummary() {
   let filteredInactiveRev = 0;
   let filteredCrossSell = 0;
 
+  const hasDealerData = Array.isArray(matchedDealerList) && matchedDealerList.length > 0;
   const proj = selectedMasterProject !== 'all' ? projectsMapGlobal[selectedMasterProject] : null;
 
   if (selectedMasterProject === 'all') {
     projectList.forEach(p => {
       filteredRopp += p.totalRopp;
+      if (!hasDealerData) filteredAct += p.totalAct;
       if (p.boughtProducts.length > 1) filteredCrossSell++;
     });
     filteredInactiveCount = inactiveList.length;
     filteredInactiveRev = inactiveList.reduce((acc, curr) => acc + curr.totalPastAct, 0);
 
-    // คำนวณยอดขายจริงรวมจากไฟล์ Dealer (matchedDealerList) เฉพาะในช่วงเวลาหลักที่เลือก
-    matchedDealerList.forEach(item => {
-      if (!isDealerItemInMasterMonthRange(item)) return;
-      filteredAct += (displayMode === 'baht' ? item.netAmount : item.actual);
-    });
+    if (hasDealerData) {
+      matchedDealerList.forEach(item => {
+        if (!isDealerItemInMasterMonthRange(item)) return;
+        filteredAct += (displayMode === 'baht' ? item.netAmount : item.actual);
+      });
+    }
   } else {
     if (proj) {
       filteredRopp = proj.totalRopp;
+      if (!hasDealerData) filteredAct = proj.totalAct;
       if (Object.keys(proj.productsAct).length > 1) filteredCrossSell = 1;
     }
-    const projInactive = inactiveList.filter(it => 
-      it.projectCode === selectedMasterProject || 
+    const projInactive = inactiveList.filter(it =>
+      it.projectCode === selectedMasterProject ||
       it.projectName === selectedMasterProject ||
       (proj && (it.projectCode === proj.id || it.projectName === proj.name))
     );
     filteredInactiveCount = projInactive.length;
     filteredInactiveRev = projInactive.reduce((acc, curr) => acc + curr.totalPastAct, 0);
 
-    // คำนวณยอดขายจริงเฉพาะโครงการและช่วงเวลาหลักที่เลือกจากไฟล์ Dealer (matchedDealerList)
-    matchedDealerList.forEach(item => {
-      if (!isDealerItemInMasterMonthRange(item)) return;
-      const isMatch = item.projectId === selectedMasterProject || 
-                      item.projectName === selectedMasterProject ||
-                      (proj && (item.projectId === proj.id || item.projectName === proj.name));
-      if (isMatch) {
-        filteredAct += (displayMode === 'baht' ? item.netAmount : item.actual);
-      }
-    });
+    if (hasDealerData) {
+      matchedDealerList.forEach(item => {
+        if (!isDealerItemInMasterMonthRange(item)) return;
+        const isMatch = item.projectId === selectedMasterProject ||
+                        item.projectName === selectedMasterProject ||
+                        (proj && (item.projectId === proj.id || item.projectName === proj.name));
+        if (isMatch) {
+          filteredAct += (displayMode === 'baht' ? item.netAmount : item.actual);
+        }
+      });
+    }
   }
 
   document.getElementById('kpiTotalRopp').textContent = formatNumber(filteredRopp);
   document.getElementById('kpiTotalAct').textContent = formatNumber(filteredAct);
+
+  const elSubAct = document.getElementById('kpiSubAct');
+  if (elSubAct) {
+    elSubAct.textContent = hasDealerData
+      ? `จากไฟล์ Dealer (${displayMode === 'baht' ? 'NetAmount บาท' : 'Actual_RUNIT'})`
+      : `จากไฟล์ Sales (ยังไม่อัปโหลดไฟล์ Dealer)`;
+  }
+
   const rate = filteredRopp > 0 ? ((filteredAct / filteredRopp) * 100).toFixed(1) : 0;
   document.getElementById('kpiRealizeRate').textContent = `${rate}%`;
 
   document.getElementById('kpiCrossSellCount').textContent = filteredCrossSell;
   document.getElementById('kpiInactiveCount').textContent = `${filteredInactiveCount} รายการ`;
   document.getElementById('kpiInactiveRevenue').textContent = `ในอดีต: ${formatNumber(filteredInactiveRev)} ${getUnitSuffix()}`;
+}
+
+/**
+ * กราฟ Portfolio Quadrant Bubble Chart (แกน X = โอกาส Ropp, แกน Y = % Realized, ขนาดฟอง = จำนวนสินค้า Cross-sell)
+ * ช่วยผู้บริหารและหัวหน้าทีมขายมองเห็นโครงการที่ควรเร่งปิดการขาย (โอกาสสูงแต่ % Realized ต่ำ) ได้ทันที
+ */
+function renderPortfolioBubbleChart() {
+  const canvas = document.getElementById('portfolioBubbleChart');
+  if (!canvas || typeof Chart === 'undefined') return;
+
+  const filtered = (projectList || []).filter(p => {
+    if (selectedMasterProject !== 'all') {
+      const matchProj = p.id === selectedMasterProject || p.name === selectedMasterProject || p.key === selectedMasterProject;
+      if (!matchProj) return false;
+    }
+    return (p.totalRopp > 0 || p.totalAct > 0);
+  });
+
+  // เลือก Top 35 โครงการที่มีมูลค่ารวมสูงสุดเพื่อให้กราฟอ่านสะอาดตา
+  const topPortfolio = [...filtered]
+    .sort((a, b) => (b.totalRopp + b.totalAct) - (a.totalRopp + a.totalAct))
+    .slice(0, 35);
+
+  const unitSuffix = getUnitSuffix();
+  const avgRopp = topPortfolio.length > 0
+    ? topPortfolio.reduce((s, p) => s + p.totalRopp, 0) / topPortfolio.length
+    : 0;
+
+  const starPoints = [];
+  const pushPoints = [];
+  const monitorPoints = [];
+
+  topPortfolio.forEach(p => {
+    const prodCount = p.boughtProducts ? p.boughtProducts.length : 0;
+    const cappedRate = Math.min(150, Number((p.rate || 0).toFixed(1)));
+    const bubblePoint = {
+      x: p.totalRopp,
+      y: cappedRate,
+      r: Math.max(6, Math.min(22, 6 + prodCount * 2.5)),
+      meta: {
+        key: p.id || p.name,
+        name: p.name,
+        id: p.id,
+        ropp: p.totalRopp,
+        act: p.totalAct,
+        gap: p.remainingGap,
+        rate: p.rate,
+        prodCount: prodCount
+      }
+    };
+
+    if (p.rate >= 50) {
+      starPoints.push(bubblePoint);
+    } else if (p.totalRopp >= avgRopp) {
+      pushPoints.push(bubblePoint);
+    } else {
+      monitorPoints.push(bubblePoint);
+    }
+  });
+
+  const ctx = canvas.getContext('2d');
+  if (chartPortfolioBubbleInstance) chartPortfolioBubbleInstance.destroy();
+
+  chartPortfolioBubbleInstance = new Chart(ctx, {
+    type: 'bubble',
+    data: {
+      datasets: [
+        {
+          label: 'ผลงานดี / ขยายผล (Realized ≥ 50%)',
+          data: starPoints,
+          backgroundColor: 'rgba(16, 185, 129, 0.72)',
+          borderColor: '#059669',
+          borderWidth: 1.5
+        },
+        {
+          label: 'เป้าหมายเร่งปิดการขาย (โอกาสสูง • Realized < 50%)',
+          data: pushPoints,
+          backgroundColor: 'rgba(245, 158, 11, 0.78)',
+          borderColor: '#d97706',
+          borderWidth: 1.5
+        },
+        {
+          label: 'ติดตามทั่วไป',
+          data: monitorPoints,
+          backgroundColor: 'rgba(99, 102, 241, 0.55)',
+          borderColor: '#4f46e5',
+          borderWidth: 1.2
+        }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      onClick: (evt, elements) => {
+        if (elements && elements.length > 0) {
+          const { datasetIndex, index } = elements[0];
+          const pt = chartPortfolioBubbleInstance.data.datasets[datasetIndex].data[index];
+          if (pt && pt.meta && pt.meta.key) {
+            openProjectModal(pt.meta.key);
+          }
+        }
+      },
+      plugins: {
+        legend: {
+          position: 'top',
+          labels: { boxWidth: 11, font: { family: 'Prompt', size: 11 } }
+        },
+        tooltip: {
+          callbacks: {
+            title: (items) => {
+              const m = items[0]?.raw?.meta;
+              return m ? `${m.name} (${m.id || '-'})` : '';
+            },
+            label: (context) => {
+              const m = context.raw?.meta;
+              if (!m) return '';
+              return [
+                `โอกาส (Ropp): ${formatNumber(m.ropp)} ${unitSuffix}`,
+                `ยอดจริง (Act): ${formatNumber(m.act)} ${unitSuffix} (${m.rate.toFixed(1)}%)`,
+                `โอกาสคงเหลือ (Gap): ${formatNumber(m.gap)} ${unitSuffix}`,
+                `จำนวนกลุ่มสินค้าที่ซื้อ: ${m.prodCount} สินค้า (คลิกเพื่อดูรายละเอียด)`
+              ];
+            }
+          }
+        }
+      },
+      scales: {
+        x: {
+          title: { display: true, text: `มูลค่าโอกาส (Ropp - ${unitSuffix})`, font: { family: 'Prompt', size: 11, weight: 'bold' } },
+          ticks: { font: { family: 'Prompt', size: 10 }, callback: (v) => v.toLocaleString() },
+          grid: { color: '#f1f5f9' }
+        },
+        y: {
+          min: 0,
+          suggestedMax: 100,
+          title: { display: true, text: 'อัตราความสำเร็จ (% Realized)', font: { family: 'Prompt', size: 11, weight: 'bold' } },
+          ticks: { font: { family: 'Prompt', size: 10 }, callback: (v) => `${v}%` },
+          grid: { color: '#f1f5f9' }
+        }
+      }
+    }
+  });
 }
 
 // Inactive & Project Analysis Tables
@@ -624,6 +925,7 @@ function renderProjectTable() {
   let sortKey = currentSort.column;
   if (sortKey === 'ropp') sortKey = 'totalRopp';
   if (sortKey === 'act') sortKey = 'totalAct';
+  if (sortKey === 'gap') sortKey = 'remainingGap';
   if (sortKey === 'rate') sortKey = 'rate';
   if (sortKey === 'name') sortKey = 'name';
 
@@ -645,20 +947,21 @@ function renderProjectTable() {
   });
 
   if (list.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="6" class="py-6 text-center text-slate-400">ไม่พบข้อมูลโครงการตามเงื่อนไขที่เลือก</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="7" class="py-6 text-center text-slate-400">ไม่พบข้อมูลโครงการตามเงื่อนไขที่เลือก</td></tr>`;
     return;
   }
 
   tbody.innerHTML = list.map(p => {
     const projectKey = p.id || p.name;
     const jsKey = escapeJsString(projectKey);
+    const gapVal = p.remainingGap || 0;
     return `
       <tr class="hover:bg-slate-50 transition-colors bg-white">
-        <td class="py-3 px-4">
+        <td class="py-3 px-4 sticky left-0 bg-white sticky-col-shadow">
           <button onclick="openProjectModal('${jsKey}')" class="text-left group focus:outline-none">
             <div class="font-semibold text-indigo-600 group-hover:text-indigo-800 group-hover:underline flex items-center gap-1">
               <span>${escapeHtml(p.name)}</span>
-              <svg class="w-3.5 h-3.5 text-indigo-400 opacity-0 group-hover:opacity-100 transition-opacity" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"/></svg>
+              <svg class="w-3.5 h-3.5 text-indigo-400 opacity-0 group-hover:opacity-100 transition-opacity shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"/></svg>
             </div>
             <div class="text-[10px] text-slate-400 font-mono mt-0.5">${escapeHtml(p.id || '-')} (คลิกเพื่อดูสินค้า)</div>
           </button>
@@ -677,8 +980,9 @@ function renderProjectTable() {
               : '<span class="text-slate-300">-</span>'}
           </div>
         </td>
-        <td class="py-3 px-4 text-right font-medium text-slate-700">${formatNumber(p.totalRopp)}</td>
-        <td class="py-3 px-4 text-right font-bold text-emerald-600">${formatNumber(p.totalAct)}</td>
+        <td class="py-3 px-4 text-right font-medium text-slate-700 tabular-nums">${formatNumber(p.totalRopp)}</td>
+        <td class="py-3 px-4 text-right font-bold text-emerald-600 tabular-nums">${formatNumber(p.totalAct)}</td>
+        <td class="py-3 px-4 text-right font-semibold tabular-nums ${gapVal > 0 ? 'text-amber-600' : 'text-slate-300'}">${gapVal > 0 ? formatNumber(gapVal) : '-'}</td>
         <td class="py-3 px-4 text-right">
           <span class="inline-block px-2 py-0.5 rounded-full text-xs font-semibold ${p.rate >= 50 ? 'bg-emerald-100 text-emerald-800' : p.rate > 0 ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-600'}">
             ${p.rate.toFixed(1)}%
@@ -697,7 +1001,7 @@ function sortTable(column) {
     currentSort.order = 'desc';
   }
 
-  ['name', 'ropp', 'act', 'rate'].forEach(col => {
+  ['name', 'ropp', 'act', 'gap', 'rate'].forEach(col => {
     const el = document.getElementById('sort-' + col);
     if (el) el.textContent = '⇅';
   });
@@ -713,6 +1017,7 @@ function renderInactiveTable() {
   if (!tbody) return;
   const searchTerm = (document.getElementById('inactiveSearchInput')?.value || '').toLowerCase();
   const filterMonth = document.getElementById('inactiveMonthFilter')?.value || 'all';
+  const unitSuffix = getUnitSuffix();
 
   let filtered = inactiveList.filter(item => {
     if (selectedMasterProject !== 'all') {
@@ -729,7 +1034,7 @@ function renderInactiveTable() {
   });
 
   if (filtered.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="7" class="py-6 text-center text-slate-400">ไม่พบโครงการที่ยอดขายหายไปเกิน 2 เดือน</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="8" class="py-6 text-center text-slate-400">ไม่พบโครงการที่ยอดขายหายไปเกิน 2 เดือน</td></tr>`;
     return;
   }
 
@@ -760,6 +1065,20 @@ function renderInactiveTable() {
       : 'bg-amber-100 text-amber-700 border-amber-200';
     const badgeText = isCritical ? 'วิกฤต (3 ด.+)' : 'เฝ้าระวัง (2 ด.)';
 
+    // สร้าง Activity Dot Matrix (6 เดือนล่าสุด)
+    const dotsArr = Array.isArray(item.recent6Months) ? item.recent6Months : [];
+    const dotsHtml = dotsArr.length > 0
+      ? `<div class="activity-dots-wrap" title="จังหวะการสั่งซื้อ 6 เดือนล่าสุด (เขียว=มีซื้อ, ชมพู=หยุดซื้อ)">${
+          dotsArr.map((d, dIdx) => {
+            const isActive = d.val > 0;
+            const isRecentZero = !isActive && dIdx >= dotsArr.length - 2;
+            const dotCls = isActive ? 'activity-dot-active' : (isRecentZero ? 'activity-dot-alert' : 'activity-dot-inactive');
+            const tip = `${d.monthYear}: ${isActive ? `${formatNumber(d.val)} ${unitSuffix}` : 'ไม่มียอดซื้อ'}`;
+            return `<span class="activity-dot ${dotCls}" title="${escapeHtml(tip)}"></span>`;
+          }).join('')
+        }</div>`
+      : '<span class="text-slate-300">-</span>';
+
     return `
       <tr class="hover:bg-rose-50/50 transition-colors bg-white">
         <td class="py-3 px-4">
@@ -768,9 +1087,10 @@ function renderInactiveTable() {
         </td>
         <td class="py-3 px-4 font-medium text-slate-700">${escapeHtml(item.productGroup)}</td>
         <td class="py-3 px-4 text-center font-medium text-slate-800 bg-rose-50/60 rounded">${escapeHtml(item.lastMonthYear)}</td>
-        <td class="py-3 px-4 text-right font-medium text-slate-800">${formatNumber(item.lastActVal)}</td>
-        <td class="py-3 px-4 text-right text-slate-600">${formatNumber(item.avgPastAct)}</td>
+        <td class="py-3 px-4 text-right font-medium text-slate-800 tabular-nums">${formatNumber(item.lastActVal)}</td>
+        <td class="py-3 px-4 text-right text-slate-600 tabular-nums">${formatNumber(item.avgPastAct)}</td>
         <td class="py-3 px-4 text-center font-bold text-rose-600">${item.inactiveMonths} เดือน</td>
+        <td class="py-3 px-4 text-center">${dotsHtml}</td>
         <td class="py-3 px-4 text-center">
           <span class="inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold border ${badgeColor}">
             ${badgeText}
@@ -976,6 +1296,7 @@ function exportProjectsToExcel() {
     "สินค้า Top Opp (3 อันดับ)": p.topOppProducts.join(', '),
     [`ยอดโอกาสรวม (${unitSuffix})`]: p.totalRopp,
     [`ยอดขายจริงรวม (${unitSuffix})`]: p.totalAct,
+    [`โอกาสคงเหลือ Gap (${unitSuffix})`]: p.remainingGap || 0,
     "อัตราความสำเร็จ (%)": parseFloat(p.rate.toFixed(2))
   }));
   downloadExcel(data, `Cross_Sell_Project_Analysis_${displayMode}`, 'Projects');
@@ -2417,6 +2738,7 @@ async function confirmMergeProjects() {
 
   renderMergeSourceProjectsList();
   renderActiveMergeRules();
+  updateActiveFilterStrip();
   alert(`รวมข้อมูล Actual และ Report Site Visit จาก ${sourceObjects.length} โครงการ เข้าสู่ "${mainProjObj.name}" เรียบร้อยแล้ว`);
 }
 
@@ -2467,6 +2789,7 @@ async function removeMergeRule(mainKey) {
 
   renderMergeSourceProjectsList();
   renderActiveMergeRules();
+  updateActiveFilterStrip();
 }
 
 async function clearAllMergeRules() {
@@ -2484,6 +2807,7 @@ async function clearAllMergeRules() {
 
   renderMergeSourceProjectsList();
   renderActiveMergeRules();
+  updateActiveFilterStrip();
 }
 
 // ==========================================
@@ -2849,6 +3173,8 @@ async function handleRestoreJsonFile(file) {
       await loadSiteVisitLogsFromDB();
     }
 
+    updateDataReadinessStrip();
+    updateActiveFilterStrip();
     alert('กู้คืนข้อมูล (Restore JSON) เรียบร้อยแล้ว');
   } catch (err) {
     alert('ไม่สามารถอ่านไฟล์ JSON ได้: ' + err.message);
@@ -2857,6 +3183,10 @@ async function handleRestoreJsonFile(file) {
 
 // ผูกฟังก์ชันเข้ากับ window และ Event Delegation ระดับ document เพื่อให้ปุ่มทำงานได้เสมอ
 window.toggleMobileHeaderTools = toggleMobileHeaderTools;
+window.updateDataReadinessStrip = updateDataReadinessStrip;
+window.updateActiveFilterStrip = updateActiveFilterStrip;
+window.resetAllMasterFilters = resetAllMasterFilters;
+window.renderPortfolioBubbleChart = renderPortfolioBubbleChart;
 window.populateMasterMonthSelects = populateMasterMonthSelects;
 window.syncMasterPeriodToDealerComparisonSelects = syncMasterPeriodToDealerComparisonSelects;
 window.handleMasterMonthRangeChange = handleMasterMonthRangeChange;
@@ -2987,6 +3317,9 @@ async function initializeSalesEngineApp() {
     if (typeof loadSiteVisitLogsFromDB === 'function') {
       await loadSiteVisitLogsFromDB();
     }
+
+    updateDataReadinessStrip();
+    updateActiveFilterStrip();
   } catch (err) {
     console.error('DB Initialization error:', err);
   }
@@ -3082,6 +3415,7 @@ async function initializeSalesEngineApp() {
         updateDealerComparisonCharts();
       }
       updateKpiSummary();
+      renderPortfolioBubbleChart();
     });
   }
 
@@ -3112,6 +3446,7 @@ async function initializeSalesEngineApp() {
       if (typeof handleForecastOnlyDealerActualChange === 'function') {
         handleForecastOnlyDealerActualChange(e.target.checked);
       }
+      updateActiveFilterStrip();
     });
   }
 
@@ -3176,8 +3511,9 @@ async function initializeSalesEngineApp() {
   document.getElementById('matrixMonthSelect')?.addEventListener('change', updateForecastMatrix);
   document.getElementById('matrixSearchInput')?.addEventListener('input', renderForecastMatrixTable);
 
-  // Search Table Inputs
+  // Search Table Inputs (รวมแก้บั๊ก #crossSellSearchInput)
   document.getElementById('projectSearchInput')?.addEventListener('input', renderProjectTable);
+  document.getElementById('crossSellSearchInput')?.addEventListener('input', renderCrossSellTable);
   document.getElementById('inactiveSearchInput')?.addEventListener('input', renderInactiveTable);
   document.getElementById('inactiveMonthFilter')?.addEventListener('change', renderInactiveTable);
 
