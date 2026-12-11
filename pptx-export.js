@@ -1,10 +1,14 @@
 /**
- * PowerPoint Export Module (pptx-export.js) — Executive Edition (v31)
+ * PowerPoint Export Module (pptx-export.js) — Executive Edition (v32)
  * สร้างไฟล์ PowerPoint (.pptx) ด้วย PptxGenJS แบบ Widescreen 16:9 ดีไซน์ระดับผู้บริหารทีมขาย
- * คงฟังก์ชันการทำงานเดิมทั้งหมด 100% พร้อมปรับปรุง v31:
+ * คงฟังก์ชันการทำงานเดิมทั้งหมด 100% พร้อมปรับปรุง v32:
  * - เลือกโครงการแบบ Multi-Select (1 โครงการ, หลายโครงการ หรือทั้งหมด)
  * - ตัดชื่อโครงการที่ยาวเกิน 20 ตัวอักษรเหลือ 20 ตัวอักษรในหัวข้อสไลด์เพื่อไม่ให้ล้นขอบ
- * - หน้าสรุปรวม Site Visit ทั้งหมดใน 1 หน้า (Executive One-Page Summary) โดยดึง "รูปปก (⭐ Cover Photo)" ขึ้นมาก่อนอัตโนมัติ
+ * - หน้าสรุปรวม Site Visit ทั้งหมดใน 1 หน้า (Executive One-Page Summary):
+ *   • ยกเลิกการตัดคำกลางประโยคด้วย "..." (สรุปให้จบความสมบูรณ์ อ่านรู้เรื่องทันที)
+ *   • ยุบรวมสินค้าหลายตัวที่อยู่ในประโยคเดียวกันไม่ให้ข้อความซ้ำซ้อน
+ *   • ปรับ Prompt AI (gemini-3.5-flash-lite) ให้สรุปกระชับ จบประโยค และไม่ซ้ำกัน
+ *   • ดึง "รูปปก (⭐ Cover Photo)" ขึ้นมาก่อนอัตโนมัติ
  * - ตัวเลือก AI (gemini-3.5-flash-lite) สรุปรวม Site Report รายโครงการให้เหลือ 1 หน้าสไลด์
  * - แสดงวันที่เข้าตรวจครบทุกวันจากรายงานย่อยทั้งหมดในโครงการ และเพิ่มแถบ Mini-KPI ยอดขายโครงการบนสไลด์ Site Report
  * - อัปเกรดกราฟรายเดือน (Off-screen Chart.js ความละเอียดสูง) เป็น Combo Chart (Bar + Line % Realized แกนขวา)
@@ -52,6 +56,42 @@ function truncateProjectName20(name) {
     return clean.slice(0, 20);
   }
   return clean;
+}
+
+/**
+ * ทำความสะอาดและย่อประโยคภาษาไทยให้จบความสมบูรณ์ ไม่ตัดกลางคำด้วย "..."
+ */
+function formatReadableThaiClause(rawText, maxLen = 155) {
+  let clean = String(rawText || '')
+    .replace(/\s+/g, ' ')
+    .replace(/^[\-\•\*]+\s*/, '')
+    .replace(/\.\.\.+$/g, '')
+    .trim();
+
+  if (!clean) return '';
+  if (clean.length <= maxLen) return clean;
+
+  // พยายามตัดที่ขอบเขตวรรคตอน/เว้นวรรค/เครื่องหมายคั่น เพื่อไม่ให้ขาดกลางคำ
+  const slice = clean.slice(0, maxLen);
+  const boundaryIdx = Math.max(
+    slice.lastIndexOf(' '),
+    slice.lastIndexOf(')'),
+    slice.lastIndexOf(','),
+    slice.lastIndexOf(';'),
+    slice.lastIndexOf(' / ')
+  );
+
+  let result = (boundaryIdx >= Math.floor(maxLen * 0.55))
+    ? slice.slice(0, boundaryIdx + (slice[boundaryIdx] === ')' ? 1 : 0))
+    : slice;
+
+  // ลบคำเชื่อมห้อยท้ายที่ทำให้ประโยคดูค้างคา
+  result = result
+    .replace(/[\s,;\/\-–]+$/, '')
+    .replace(/\s+(และ|หรือ|แต่|ที่|ซึ่ง|โดย|เพื่อ|ของ|ใน|กับ|จาก|ถึง|ประมาณ|รวมถึง)$/u, '')
+    .trim();
+
+  return result;
 }
 
 /**
@@ -483,17 +523,17 @@ async function summarizeSingleProjectGroupWithAI(group, combinedImages, apiKey) 
 ข้อกำหนดสำคัญในการเขียนเพื่อให้อ่านง่าย กระชับ และพอดีกรอบสไลด์:
 1. ห้ามนำข้อความของแต่ละสัปดาห์มาต่อกันด้วยเครื่องหมาย "|" ให้ "ยุบรวมเรื่องเดียวกันที่อัปเดตซ้ำข้ามสัปดาห์" โดยยึดสถานะล่าสุดเป็นหลัก และตัดคำฟุ่มเฟือย/คำเชื่อมยาวๆ ออก
 2. ในช่อง "issuesAndRisks": หากสัปดาห์เก่าเคยระบุว่า "ไม่มีปัญหา/หน้างานปกติ" แต่สัปดาห์ถัดมามีปัญหาหรือความเสี่ยง ให้ "ตัดข้อความไม่มีปัญหาของสัปดาห์เก่าทิ้งไปเลย" แสดงเฉพาะปัญหาหรือความเสี่ยงที่เกิดขึ้นจริง
-3. เขียนเป็นข้อสั้นๆ (ขึ้นต้นแต่ละข้อด้วย "• ") หัวข้อละ 2-3 ข้อ และ "สรุปให้กระชับอยู่ในช่วง 200-260 ตัวอักษรต่อช่อง" โดยยังเก็บตัวเลขสำคัญ ชื่อสินค้า คู่แข่ง และกำหนดการสำคัญไว้ครบถ้วน
+3. เขียนเป็นข้อสั้นๆ (ขึ้นต้นแต่ละข้อด้วย "• ") หัวข้อละ 2-3 ข้อ จบประโยคสมบูรณ์ ห้ามตัดจบด้วย "..." และสรุปให้กระชับอยู่ในช่วง 200-260 ตัวอักษรต่อช่อง โดยยังเก็บตัวเลขสำคัญ ชื่อสินค้า คู่แข่ง และกำหนดการสำคัญไว้ครบถ้วน
 4. ค่า "riskLevel" ต้องตอบเป็นภาษาอังกฤษคำใดคำหนึ่งเท่านั้น คือ "Low" หรือ "Medium" หรือ "High"
 
 ตอบกลับเป็น JSON Object บริสุทธิ์เท่านั้น ตามโครงสร้างนี้:
 {
   "contractor": "รายชื่อบริษัทผู้รับเหมาทั้งหมดที่เกี่ยวข้อง (คั่นด้วยเครื่องหมายจุลภาค)",
   "visitDate": "ระบุวันที่เข้าตรวจทั้งหมดทุกวันเรียงตามลำดับ คั่นด้วยเครื่องหมายจุลภาค ห้ามย่อเป็นช่วงวันที่",
-  "siteProgress": "สรุปความคืบหน้าหน้างานและการใช้งานสินค้าล่าสุด (เป็น • Bullet สั้นกระชับ ~220-260 ตัวอักษร)",
-  "materialForecast": "สรุปแผนเรียกสินค้าและปริมาณที่ต้องเข้าหน้างาน (เป็น • Bullet สั้นกระชับ ~200-250 ตัวอักษร)",
+  "siteProgress": "สรุปความคืบหน้าหน้างานและการใช้งานสินค้าล่าสุด (เป็น • Bullet สั้นกระชับ จบความสมบูรณ์ ~220-260 ตัวอักษร)",
+  "materialForecast": "สรุปแผนเรียกสินค้าและปริมาณที่ต้องเข้าหน้างาน (เป็น • Bullet สั้นกระชับ จบความสมบูรณ์ ~200-250 ตัวอักษร)",
   "issuesAndRisks": "สรุปปัญหาและความเสี่ยงหน้างานที่ยังค้างอยู่ (หากไม่มีเลยให้ระบุ • หน้างานดำเนินไปตามแผนงานปกติ ~200-240 ตัวอักษร)",
-  "nextWeekActions": "สรุปสิ่งที่ต้องติดตามต่อ (เป็น • Bullet สั้นกระชับ ~200-240 ตัวอักษร)",
+  "nextWeekActions": "สรุปสิ่งที่ต้องติดตามต่อ (เป็น • Bullet สั้นกระชับ จบความสมบูรณ์ ~200-240 ตัวอักษร)",
   "riskLevel": "Low"
 }
 
@@ -577,59 +617,88 @@ ${rawReportsText}`;
   }
 }
 
+/**
+ * ระบบสำรองสำหรับสกัดสินค้าและสรุปสาระสำคัญ (เมื่อไม่ได้ใช้ AI หรือเรียก AI ไม่สำเร็จ)
+ * - ไม่ตัดกลางคำด้วย "..." แต่เก็บใจความให้ครบและจบความสมบูรณ์
+ * - ยุบรวมสินค้าหลายตัวที่พูดถึงในประโยคเดียวกันไม่ให้ข้อความซ้ำซ้อน
+ */
 function extractFallbackProductsForProject(projectId, projectName, combinedText) {
   const knownRules = [
     { label: 'ShinkoLite', regex: /shinkolite|ชินโคไลท์|อะคริลิค/i },
     { label: 'SCG Roof Truss', regex: /roof\s*truss|โครงหลังคา|โครงเหล็กหลังคา/i },
-    { label: 'Metal Sheet', regex: /metal\s*sheet|เมทัลชีท|หลังคาเหล็ก|standing\s*seam|snaplock/i },
+    { label: 'Metal Sheet', regex: /metal\s*sheet|เมทัลชีท|หลังคาเหล็ก|standing\s*seam|snaplock|snap\s*lock/i },
     { label: 'คอนกรีต CPAC (Slipform)', regex: /slipform|สลิปฟอร์ม/i },
-    { label: 'คอนกรีต CPAC (Post-Tension)', regex: /post[\s\-]*tension|โพสต์เทนชั่น|พื้นโพสต์/i },
+    { label: 'คอนกรีต CPAC (Post-Tension)', regex: /post[\s\-]*tension|โพสต์เทนชั่น|พื้นโพสต์|post\s*plus/i },
     { label: 'คอนกรีต CPAC', regex: /cpac|ซีแพค|คอนกรีต|เทคอนกรีต/i },
-    { label: 'Silo Mortar / เครื่องพ่น', regex: /silo\s*mortar|mortar|มอร์ตาร์|ปูนฉาบ|เครื่องพ่น/i },
-    { label: 'อิฐบล็อก Fast Brick', regex: /fast\s*brick|ฟาสต์บริค|อิฐมวลเบา|อิฐบล็อก/i }
+    { label: 'Silo Mortar / เครื่องพ่น', regex: /silo\s*mortar|mortar|มอร์ตาร์|ปูนฉาบ|เครื่องพ่น|ไซโล/i },
+    { label: 'อิฐบล็อก Fast Brick', regex: /fast\s*brick|ฟาสต์บริค|อิฐมวลเบา|อิฐบล็อก/i },
+    { label: 'Smartboard / ผนัง-ฝ้า', regex: /smartboard|สมาร์ทบอร์ด|ไม้ฝา|เชิงชาย/i },
+    { label: 'รั้วสำเร็จรูป SCG', regex: /classic\s*smart|maid\s*fence|mesh\s*fence|รั้วสำเร็จรูป/i }
   ];
 
-  const foundProducts = [];
-  const sentences = String(combinedText || '')
+  const rawSentences = String(combinedText || '')
     .split(/[\n•|]+/)
-    .map(s => s.trim())
+    .map(s => formatReadableThaiClause(s, 180))
     .filter(s => s && s !== '-' && !s.includes('หน้างานดำเนินไปตามแผนงานปกติ'));
 
+  // ตัดประโยคซ้ำออกก่อน
+  const sentences = Array.from(new Set(rawSentences));
+
+  const matchedProducts = [];
+  const sentenceToProductsMap = new Map();
+
   knownRules.forEach(rule => {
-    if (rule.regex.test(combinedText)) {
-      const matchedSentence = sentences.find(s => rule.regex.test(s)) || '';
-      const shortNote = matchedSentence.length > 68
-        ? `${matchedSentence.slice(0, 68)}...`
-        : (matchedSentence || 'ติดตามความคืบหน้าและแผนเรียกสินค้า');
-      foundProducts.push({ name: rule.label, summary: shortNote });
+    if (!rule.regex.test(combinedText)) return;
+
+    // หลีกเลี่ยงการซ้ำระหว่างคอนกรีตเฉพาะทางกับคอนกรีตทั่วไป
+    if (rule.label === 'คอนกรีต CPAC' && matchedProducts.some(p => p.startsWith('คอนกรีต CPAC ('))) {
+      return;
     }
+
+    matchedProducts.push(rule.label);
+    const matchedSentence = sentences.find(s => rule.regex.test(s)) || sentences[0] || 'ติดตามความคืบหน้าและแผนเรียกสินค้าตามกำหนด';
+    const readableSummary = formatReadableThaiClause(matchedSentence, 155);
+
+    if (!sentenceToProductsMap.has(readableSummary)) {
+      sentenceToProductsMap.set(readableSummary, []);
+    }
+    sentenceToProductsMap.get(readableSummary).push(rule.label);
   });
 
-  if (foundProducts.length === 0 && typeof projectsMapGlobal === 'object' && projectsMapGlobal) {
+  if (matchedProducts.length === 0 && typeof projectsMapGlobal === 'object' && projectsMapGlobal) {
     const pObj = Object.values(projectsMapGlobal).find(
       p => (projectId && p.id === projectId) || (projectName && p.name === projectName)
     );
     if (pObj && pObj.productDetails) {
-      Object.keys(pObj.productDetails).slice(0, 3).forEach(prodName => {
-        foundProducts.push({
-          name: prodName,
-          summary: sentences[0] ? sentences[0].slice(0, 65) : 'อัปเดตความคืบหน้าหน้างาน'
-        });
-      });
+      const topProds = Object.keys(pObj.productDetails).slice(0, 3);
+      if (topProds.length > 0) {
+        const primaryNote = sentences[0] ? formatReadableThaiClause(sentences[0], 155) : 'อัปเดตความคืบหน้าและติดตามแผนเรียกสินค้า';
+        return {
+          productsText: topProds.map(p => `• ${p}`).join('\n'),
+          summaryText: `• ${topProds.join(' / ')}: ${primaryNote}`
+        };
+      }
     }
   }
 
-  if (foundProducts.length === 0) {
-    const fallbackNote = sentences[0] ? sentences[0].slice(0, 85) : 'อัปเดตความคืบหน้าหน้างาน';
+  if (matchedProducts.length === 0) {
+    const fallbackNote = sentences.slice(0, 2).map(s => formatReadableThaiClause(s, 120)).join(' — ') || 'อัปเดตความคืบหน้าหน้างาน';
     return {
-      productsText: 'สินค้าโครงการ (ทั่วไป)',
+      productsText: '• สินค้าโครงการ (ทั่วไป)',
       summaryText: `• ${fallbackNote}`
     };
   }
 
+  // สร้างข้อความสรุปโดยยุบรวมสินค้าที่ใช้ประโยคเดียวกันไว้ในข้อเดียว ไม่ซ้ำซ้อน
+  const summaryBullets = [];
+  sentenceToProductsMap.forEach((prodLabels, summaryText) => {
+    const combinedLabel = prodLabels.join(' / ');
+    summaryBullets.push(`• ${combinedLabel}: ${summaryText}`);
+  });
+
   return {
-    productsText: foundProducts.map(p => `• ${p.name}`).join('\n'),
-    summaryText: foundProducts.map(p => `• ${p.name}: ${p.summary}`).join('\n')
+    productsText: matchedProducts.map(p => `• ${p}`).join('\n'),
+    summaryText: summaryBullets.join('\n')
   };
 }
 
@@ -799,7 +868,7 @@ async function prepareSiteVisitOnePageSummaryData(visits, statusTextEl) {
   if (activeKey && projectSummaries.length > 0) {
     try {
       if (statusTextEl) {
-        statusTextEl.textContent = 'กำลังให้ AI (gemini-3.5-flash-lite) สกัดสินค้าและสร้างหน้าสรุปรวม One Page...';
+        statusTextEl.textContent = 'กำลังให้ AI (gemini-3.5-flash-lite) สกัดสินค้าและสรุปสาระสำคัญหน้า One Page...';
       }
 
       const digestInput = projectSummaries.map((p, idx) =>
@@ -812,11 +881,11 @@ async function prepareSiteVisitOnePageSummaryData(visits, statusTextEl) {
 
       const promptText = `คุณคือผู้จัดการฝ่ายขายโครงการก่อสร้าง (SCG B2B Sales) จงวิเคราะห์รายงานการเข้าเยี่ยมหน้างาน (Site Visit) ทั้งหมดจำนวน ${projectSummaries.length} โครงการ เพื่อจัดทำตารางสรุปรายโครงการและสินค้าสำหรับสไลด์ผู้บริหารหน้าเดียว (Executive One-Page Summary)
 
-สิ่งที่ต้องส่งกลับใน JSON:
-"projects": อาเรย์ข้อมูลรายโครงการ (ครบทั้ง ${projectSummaries.length} โครงการ) โดยแต่ละโครงการให้สกัด:
-- "projectKey": ค่า projectKey ที่ตรงกับข้อมูลนำเข้า
-- "relatedProducts": รายชื่อสินค้า SCG / สินค้าก่อสร้างที่เกี่ยวข้องในโครงการนั้น (ขึ้นต้นแต่ละตัวด้วย "• " เช่น "• ShinkoLite\\n• SCG Roof Truss" หรือ "• คอนกรีต CPAC (Slipform)")
-- "productSummaries": สรุปสาระสำคัญแยกตามแต่ละสินค้าในโครงการนั้นอย่างกระชับ (ขึ้นต้นแต่ละข้อด้วย "• ชื่อสินค้า: สาระสำคัญ/ปริมาณ/สถานะ" ความยาวรวม ~110-160 ตัวอักษร เพื่อให้อ่านง่ายในตาราง 1 หน้า)
+กติกาการเขียนสำคัญมาก (ต้องทำตามทุกข้อ):
+1. ห้ามตัดประโยคกลางคำ และห้ามลงท้ายด้วย "..." เด็ดขาด ทุกข้อต้องเขียนเป็นประโยคภาษาไทยที่กระชับ จบความสมบูรณ์ และผู้บริหารอ่านเข้าใจทันที
+2. ห้ามเขียนข้อความซ้ำกันระหว่างสินค้าในโครงการเดียวกัน หากสินค้าหลายตัวมีสถานะหรือแผนงานร่วมกัน ให้ยุบรวมเป็น 1 ข้อ เช่น "• คอนกรีต CPAC / มอร์ตาร์ / อิฐบล็อก: รอเริ่มงานโครงสร้าง Q2/2026"
+3. แต่ละโครงการในช่อง "productSummaries" ให้เขียนสั้น กระชับ ตรงประเด็น (1-2 ข้อ หรือไม่เกิน 3 ข้อ ความยาวรวมประมาณ 90-150 ตัวอักษรต่อโครงการ) โดยคงตัวเลข กำหนดการ และประเด็นสำคัญไว้ครบถ้วน
+4. ใช้ชื่อสินค้าให้ถูกต้องตาม SCG (เช่น SCG Roof Truss, ShinkoLite, Metal Sheet, คอนกรีต CPAC, Silo Mortar, Fast Brick)
 
 ตอบกลับเป็น JSON Object บริสุทธิ์เท่านั้น ตามโครงสร้างนี้:
 {
@@ -824,7 +893,7 @@ async function prepareSiteVisitOnePageSummaryData(visits, statusTextEl) {
     {
       "projectKey": "P000...",
       "relatedProducts": "• สินค้า A\\n• สินค้า B",
-      "productSummaries": "• สินค้า A: สรุปความคืบหน้า/ปริมาณ\\n• สินค้า B: สรุปสถานะ/แผนงาน"
+      "productSummaries": "• สินค้า A: สรุปความคืบหน้าและกำหนดการให้จบประโยคสมบูรณ์\\n• สินค้า B: สรุปสถานะและสิ่งที่ต้องติดตามให้จบประโยคสมบูรณ์"
     }
   ]
 }
@@ -863,7 +932,10 @@ ${digestInput}`;
                 target.productsText = String(aiProj.relatedProducts).trim();
               }
               if (aiProj.productSummaries && String(aiProj.productSummaries).trim()) {
-                target.productSummaryText = String(aiProj.productSummaries).trim();
+                // ล้าง "..." ท้ายประโยคเผื่อกรณีโมเดลเผลอใส่มา
+                target.productSummaryText = String(aiProj.productSummaries)
+                  .replace(/\.\.\.+$/gm, '')
+                  .trim();
               }
             }
           });
@@ -951,7 +1023,7 @@ function addSiteVisitOnePageSummarySlide(pptx, onePageData) {
     });
   });
 
-  // แถวที่ 2 ด้านซ้าย: ตาราง 3 คอลัมน์สไตล์ Consulting
+  // แถวที่ 2 ด้านซ้าย: ตาราง 3 คอลัมน์สไตล์ Consulting (ขยายพื้นที่คอลัมน์สรุปสาระสำคัญให้อ่านง่าย)
   const leftX = 0.45;
   const leftW = 8.15;
   const bodyY = 2.24;
@@ -970,7 +1042,18 @@ function addSiteVisitOnePageSummarySlide(pptx, onePageData) {
 
   const maxVisibleRows = Math.min(onePageData.projectSummaries.length, 9);
   const displayedProjects = onePageData.projectSummaries.slice(0, maxVisibleRows);
-  const tableFontSize = maxVisibleRows >= 7 ? 7.7 : (maxVisibleRows >= 5 ? 8.2 : 8.7);
+
+  // ปรับขนาดตัวอักษรตามปริมาณข้อความรวมเพื่อไม่ให้ล้นกรอบตาราง
+  const totalSummaryChars = displayedProjects.reduce(
+    (sum, p) => sum + String(p.productSummaryText || '').length,
+    0
+  );
+  let tableFontSize = 8.6;
+  if (maxVisibleRows >= 7 || totalSummaryChars > 950) {
+    tableFontSize = 7.4;
+  } else if (maxVisibleRows >= 5 || totalSummaryChars > 680) {
+    tableFontSize = 7.9;
+  }
 
   const tableRows = [
     [
@@ -1007,7 +1090,7 @@ function addSiteVisitOnePageSummarySlide(pptx, onePageData) {
     x: leftX + 0.14,
     y: bodyY + 0.40,
     w: leftW - 0.28,
-    colW: [1.85, 1.95, 4.07],
+    colW: [1.75, 1.75, 4.37],
     fontFace: PPTX_THEME.font,
     fontSize: tableFontSize,
     border: { type: 'solid', color: PPTX_THEME.borderLight, pt: 0.6 },

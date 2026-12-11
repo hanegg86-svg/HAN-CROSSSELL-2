@@ -1,13 +1,13 @@
 /**
  * Service Worker - sw.js
  * จัดการ Caching ด้วยกลยุทธ์ Network-First สำหรับโหมด Offline PWA
- * ปรับปรุง (v31):
- * 1. อัปเดตเวอร์ชันแคชเป็น sales-analytics-v31 และอัปเดต Query Version เป็น ?v=23 ให้ตรงกับ index.html
+ * ปรับปรุง (v32):
+ * 1. อัปเดตเวอร์ชันแคชเป็น sales-analytics-v32 และอัปเดต Query Version ของ pptx-export.js เป็น ?v=24
  * 2. แยก Pre-cache เฉพาะไฟล์ Local ในขั้นตอน install เพื่อป้องกัน Service Worker ติดตั้งล้มเหลวหาก CDN ภายนอกติดขัด
  * 3. แคชไฟล์ CDN (Tailwind, Chart.js, PapaParse, SheetJS, PptxGenJS, Google Fonts) แบบ Runtime ในขั้นตอน fetch อัตโนมัติ
  */
 
-const CACHE_NAME = 'sales-analytics-v31';
+const CACHE_NAME = 'sales-analytics-v32';
 
 // รายการไฟล์ Local ในโปรเจกต์ที่จะแคชไว้ล่วงหน้าตอนติดตั้ง (Pre-cache)
 const LOCAL_ASSETS = [
@@ -22,7 +22,7 @@ const LOCAL_ASSETS = [
   './forecast.js?v=23',
   './site-visit.js?v=23',
   './sales-engine.js?v=23',
-  './pptx-export.js?v=23'
+  './pptx-export.js?v=24'
 ];
 
 self.addEventListener('install', (event) => {
