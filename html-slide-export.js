@@ -1,0 +1,1695 @@
+/**
+ * Interactive HTML Slide Deck Export Module (html-slide-export.js)
+ * สร้างไฟล์นำเสนอรูปแบบ Interactive HTML (.html) จบในไฟล์เดียว (Self-Contained)
+ * คุณสมบัติ Interactive ภายในไฟล์ที่ส่งออก:
+ * 1. Slide Navigation ครบครัน: ปุ่มเลื่อนซ้าย/ขวา, คีย์บอร์ด (ลูกศร / Space / Esc), ปัดหน้าจอ (Touch Swipe), Fullscreen และหน้าสารบัญ Slide Grid
+ * 2. Live Interactive Charts (Chart.js): ชี้ดูตัวเลข Tooltip ละเอียด และคลิก Legend เพื่อเปิด-ปิดกลุ่มสินค้าได้สดๆ
+ * 3. Searchable & Sortable Tables: ค้นหาโครงการและคลิกหัวตารางเพื่อเรียงลำดับได้ทั้งตาราง Top Projects และตาราง Forecast Matrix
+ * 4. Site Visit Interactive Gallery & Risk Filter: กดซูมดูรูปถ่ายหน้างานเต็มจอ (Lightbox) และสลับดูเฉพาะงานที่มีความเสี่ยงได้
+ * 5. ใช้ข้อมูลและระบบสรุป AI (gemini-3.5-flash-lite) ชุดเดียวกับโมดูล Export รายงาน
+ */
+
+function openHtmlSlideExportModal() {
+  if (typeof openPptxExportModal === 'function') {
+    openPptxExportModal();
+    setTimeout(() => {
+      const htmlBtn = document.getElementById('exportInteractiveHtmlMainBtn');
+      if (htmlBtn) {
+        htmlBtn.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        htmlBtn.classList.add('ring-2', 'ring-teal-400');
+        setTimeout(() => htmlBtn.classList.remove('ring-2', 'ring-teal-400'), 1600);
+      }
+    }, 120);
+  } else {
+    alert('ไม่พบหน้าต่างตั้งค่าการส่งออก กรุณารีเฟรชหน้าเว็บอีกครั้ง');
+  }
+}
+
+/**
+ * รวบรวมข้อมูลกราฟทั้ง 5 ชุดในรูปแบบ Structured Data เพื่อนำไปสร้างกราฟ Chart.js แบบ Interactive ในไฟล์ HTML
+ */
+function collectInteractiveChartsPayload() {
+  if (!Array.isArray(parsedDataRowsGlobal) || parsedDataRowsGlobal.length === 0) return [];
+
+  const unitSuffix = getUnitSuffix();
+  const activeForecastMode = typeof forecastDisplayMode !== 'undefined' ? forecastDisplayMode : displayMode;
+  const forecastUnitSuffix = typeof getForecastUnitSuffix === 'function' ? getForecastUnitSuffix() : getUnitSuffix();
+  const actualFilterNote = typeof getForecastActualFilterNote === 'function' ? getForecastActualFilterNote() : '';
+
+  const chartsList = [];
+
+  // 1. กราฟเปรียบเทียบ Dealer Actual รายเดือน + % Realized
+  if (Array.isArray(allMonthHeadersGlobal) && allMonthHeadersGlobal.length > 0) {
+    const sMonth = document.getElementById('dealerCompStartMonthSelect');
+    const eMonth = document.getElementById('dealerCompEndMonthSelect');
+    const rawStart = sMonth ? parseInt(sMonth.value, 10) : NaN;
+    const rawEnd = eMonth ? parseInt(eMonth.value, 10) : NaN;
+
+    let startIdx = !Number.isNaN(rawStart) ? rawStart : 0;
+    let endIdx = !Number.isNaN(rawEnd) ? rawEnd : (allMonthHeadersGlobal.length - 1);
+    if (startIdx > endIdx) [startIdx, endIdx] = [endIdx, startIdx];
+
+    const selectedMonthHeaders = allMonthHeadersGlobal.slice(startIdx, endIdx + 1);
+    const monthlyRoppArr = new Array(selectedMonthHeaders.length).fill(0);
+    const monthlyDealerActArr = new Array(selectedMonthHeaders.length).fill(0);
+    const projectRoppMap = {};
+    const productRoppMap = {};
+
+    parsedDataRowsGlobal.forEach(row => {
+      const projectCode = (row[0] || '').trim();
+      const projectName = (row[1] || row[2] || projectCode || 'ไม่ระบุชื่อโครงการ').trim();
+      const projectKey = projectCode || projectName;
+      const productGroup = (row[4] || 'อื่นๆ').trim();
+
+      if (typeof dealerOnlyActualMaterialNamesSet !== 'undefined' && dealerOnlyActualMaterialNamesSet.has(productGroup)) return;
+      if (typeof isProjectSelectedForPptx === 'function' && !isProjectSelectedForPptx(projectCode, projectName, projectKey)) return;
+      if (selectedDealerCompProducts.size > 0 && !selectedDealerCompProducts.has(productGroup)) return;
+
+      const unitPrice = getUnitPrice(productGroup);
+      let rowRoppSum = 0;
+
+      selectedMonthHeaders.forEach((m, mIdx) => {
+        const rUnit = parseNum(row[m.roppCol]);
+        const rVal = displayMode === 'baht' ? (rUnit * unitPrice) : rUnit;
+        rowRoppSum += rVal;
+        monthlyRoppArr[mIdx] += rVal;
+      });
+
+      if (!projectRoppMap[projectKey]) {
+        projectRoppMap[projectKey] = { name: projectName, code: projectCode, ropp: 0 };
+      }
+      projectRoppMap[projectKey].ropp += rowRoppSum;
+      productRoppMap[productGroup] = (productRoppMap[productGroup] || 0) + rowRoppSum;
+    });
+
+    const projectDealerActMap = {};
+    const projectDealerNameMap = {};
+    const productDealerActMap = {};
+
+    (matchedDealerList || []).forEach(item => {
+      if (typeof isProjectSelectedForPptx === 'function' && !isProjectSelectedForPptx(item.projectId, item.projectName)) return;
+      if (selectedDealerCompProducts.size > 0 && !selectedDealerCompProducts.has(item.productGroup)) return;
+
+      const matchedMIdx = typeof getDealerItemMonthHeaderIndex === 'function'
+        ? getDealerItemMonthHeaderIndex(item, selectedMonthHeaders)
+        : -1;
+      if (matchedMIdx === -1) return;
+
+      const actVal = displayMode === 'baht' ? item.netAmount : item.actual;
+      monthlyDealerActArr[matchedMIdx] += actVal;
+      projectDealerActMap[item.projectId] = (projectDealerActMap[item.projectId] || 0) + actVal;
+      if (item.projectName && item.projectName !== '-') {
+        projectDealerNameMap[item.projectId] = item.projectName;
+      }
+      productDealerActMap[item.productGroup] = (productDealerActMap[item.productGroup] || 0) + actVal;
+    });
+
+    const sumRopp = monthlyRoppArr.reduce((a, b) => a + b, 0);
+    const sumAct = monthlyDealerActArr.reduce((a, b) => a + b, 0);
+    const ratio = sumRopp > 0 ? ((sumAct / sumRopp) * 100).toFixed(1) : '0.0';
+    const monthlyRateArr = selectedMonthHeaders.map((_, idx) => {
+      const r = monthlyRoppArr[idx] || 0;
+      const a = monthlyDealerActArr[idx] || 0;
+      if (r > 0) return Number(((a / r) * 100).toFixed(1));
+      return a > 0 ? 100 : 0;
+    });
+
+    chartsList.push({
+      id: 'htmlChartMonthly',
+      badge: 'ACTUAL PERFORMANCE',
+      badgeColor: '#059669',
+      title: `Ropp vs Dealer Actual & % Realized รายเดือน (${unitSuffix})`,
+      subtitle: 'คลิกที่ชื่อชุดข้อมูลด้านบนกราฟเพื่อเปิด/ปิดการแสดงผล และชี้บนแท่งกราฟเพื่อดูตัวเลขละเอียด',
+      insight: `โอกาสรวม (Ropp) ${formatNumber(sumRopp)} ${unitSuffix} | ยอดขายจริง (Actual) ${formatNumber(sumAct)} ${unitSuffix} (Realized ${ratio}%)`,
+      unitSuffix: unitSuffix,
+      chartType: 'combo_monthly',
+      labels: selectedMonthHeaders.map(m => m.monthYear),
+      datasets: [
+        { type: 'bar', label: `โอกาส (Ropp - ${unitSuffix})`, data: monthlyRoppArr, backgroundColor: '#60a5fa', borderRadius: 6, yAxisID: 'y', order: 2 },
+        { type: 'bar', label: `ยอดขายจริง (Actual - ${unitSuffix})`, data: monthlyDealerActArr, backgroundColor: '#059669', borderRadius: 6, yAxisID: 'y', order: 3 },
+        { type: 'line', label: '% Realized', data: monthlyRateArr, borderColor: '#f59e0b', backgroundColor: '#f59e0b', borderWidth: 3, pointRadius: 4, tension: 0.25, fill: false, yAxisID: 'y1', order: 1 }
+      ]
+    });
+
+    // 2. Top 10 โครงการ
+    const allKeys = new Set([...Object.keys(projectRoppMap), ...Object.keys(projectDealerActMap)]);
+    const topProjList = Array.from(allKeys).map(key => {
+      const fallbackName = projectDealerNameMap[key] || key;
+      const roppData = projectRoppMap[key] || { name: fallbackName, code: key, ropp: 0 };
+      const dealerAct = projectDealerActMap[key] || 0;
+      return { name: roppData.name || fallbackName, ropp: roppData.ropp, dealerAct, total: roppData.ropp + dealerAct };
+    }).sort((a, b) => b.total - a.total).slice(0, 10);
+
+    if (topProjList.length > 0) {
+      chartsList.push({
+        id: 'htmlChartTopProjects',
+        badge: 'ACTUAL PERFORMANCE',
+        badgeColor: '#059669',
+        title: `Ropp vs Dealer Actual ใน Top 10 โครงการ (${unitSuffix})`,
+        subtitle: 'เปรียบเทียบโอกาสขายกับยอดขายจริงผ่านผู้แทนจำหน่ายใน 10 โครงการหลัก',
+        insight: `โครงการอันดับ 1: "${topProjList[0].name}" — ยอดขายจริง ${formatNumber(topProjList[0].dealerAct)} ${unitSuffix} จากโอกาส ${formatNumber(topProjList[0].ropp)} ${unitSuffix}`,
+        unitSuffix: unitSuffix,
+        chartType: 'bar_vertical',
+        fullLabels: topProjList.map(p => p.name),
+        labels: topProjList.map(p => p.name.length > 20 ? p.name.slice(0, 20) + '...' : p.name),
+        datasets: [
+          { label: `โอกาส (Ropp - ${unitSuffix})`, data: topProjList.map(p => p.ropp), backgroundColor: '#60a5fa', borderRadius: 6 },
+          { label: `ยอดขายจริง (Actual - ${unitSuffix})`, data: topProjList.map(p => p.dealerAct), backgroundColor: '#059669', borderRadius: 6 }
+        ]
+      });
+    }
+
+    // 3. Top 10 กลุ่มสินค้า
+    const allProds = new Set([...Object.keys(productRoppMap), ...Object.keys(productDealerActMap)]);
+    const topProdList = Array.from(allProds).map(prod => {
+      const isOnlyActual = typeof dealerOnlyActualMaterialNamesSet !== 'undefined' && dealerOnlyActualMaterialNamesSet.has(prod);
+      const ropp = isOnlyActual ? 0 : (productRoppMap[prod] || 0);
+      const dealerAct = productDealerActMap[prod] || 0;
+      return { name: prod, ropp, dealerAct, total: ropp + dealerAct };
+    }).sort((a, b) => b.total - a.total).slice(0, 10);
+
+    if (topProdList.length > 0) {
+      chartsList.push({
+        id: 'htmlChartTopProducts',
+        badge: 'ACTUAL PERFORMANCE',
+        badgeColor: '#059669',
+        title: `Ropp vs Dealer Actual รายกลุ่มสินค้า (${unitSuffix})`,
+        subtitle: 'เปรียบเทียบโอกาสและยอดขายจริงแยกตามกลุ่มสินค้าสูงสุด 10 อันดับ',
+        insight: `กลุ่มสินค้าหลักอันดับ 1: "${topProdList[0].name}" — ยอดขายจริง ${formatNumber(topProdList[0].dealerAct)} ${unitSuffix}`,
+        unitSuffix: unitSuffix,
+        chartType: 'bar_horizontal',
+        fullLabels: topProdList.map(p => p.name),
+        labels: topProdList.map(p => p.name.length > 28 ? p.name.slice(0, 28) + '...' : p.name),
+        datasets: [
+          { label: `โอกาส (Ropp - ${unitSuffix})`, data: topProdList.map(p => p.ropp), backgroundColor: '#60a5fa', borderRadius: 6 },
+          { label: `ยอดขายจริง (Actual - ${unitSuffix})`, data: topProdList.map(p => p.dealerAct), backgroundColor: '#059669', borderRadius: 6 }
+        ]
+      });
+    }
+  }
+
+  // 4 & 5. กราฟคาดการณ์ยอดขายล่วงหน้า (Sales Forecast)
+  if (Array.isArray(availableForecastMonths) && availableForecastMonths.length > 0) {
+    const fStart = document.getElementById('forecastStartSelect');
+    const fEnd = document.getElementById('forecastEndSelect');
+    const rawFStart = fStart ? parseInt(fStart.value, 10) : NaN;
+    const rawFEnd = fEnd ? parseInt(fEnd.value, 10) : NaN;
+
+    let startIdx = !Number.isNaN(rawFStart) ? rawFStart : 0;
+    let endIdx = !Number.isNaN(rawFEnd) ? rawFEnd : Math.min(availableForecastMonths.length - 1, 2);
+    if (startIdx > endIdx) [startIdx, endIdx] = [endIdx, startIdx];
+
+    const selectedMonths = availableForecastMonths.slice(startIdx, endIdx + 1);
+    const forecastProducts = {};
+
+    parsedDataRowsGlobal.forEach(row => {
+      const projectCode = (row[0] || '').trim();
+      const projectName = (row[1] || row[2] || projectCode || 'ไม่ระบุชื่อโครงการ').trim();
+      const projectKey = projectCode || projectName;
+      if (typeof isProjectSelectedForPptx === 'function' && !isProjectSelectedForPptx(projectCode, projectName, projectKey)) return;
+
+      const productGroup = (row[4] || 'อื่นๆ').trim();
+      if (typeof isProductSelectedForForecastPptx === 'function' && !isProductSelectedForForecastPptx(productGroup)) return;
+
+      const unitPrice = getUnitPrice(productGroup);
+      if (!forecastProducts[productGroup]) {
+        forecastProducts[productGroup] = new Array(selectedMonths.length).fill(0);
+      }
+      selectedMonths.forEach((fm, fIdx) => {
+        const fUnit = parseNum(row[fm.roppCol]);
+        const fVal = activeForecastMode === 'baht' ? (fUnit * unitPrice) : fUnit;
+        forecastProducts[productGroup][fIdx] += fVal;
+      });
+    });
+
+    const topProds = Object.entries(forecastProducts)
+      .map(([name, vals]) => ({ name, vals, total: vals.reduce((a, b) => a + b, 0) }))
+      .sort((a, b) => b.total - a.total)
+      .slice(0, 8);
+
+    if (topProds.length > 0) {
+      const grandForecastSum = topProds.reduce((acc, p) => acc + p.total, 0);
+      chartsList.push({
+        id: 'htmlChartForecastProduct',
+        badge: 'SALES FORECAST',
+        badgeColor: '#4338ca',
+        title: `คาดการณ์ยอดขายล่วงหน้า รายกลุ่มสินค้า (${forecastUnitSuffix})`,
+        subtitle: `แผนโอกาสขายล่วงหน้าแยกตามกลุ่มสินค้า${actualFilterNote}`,
+        insight: `คาดการณ์รวม Top ${topProds.length} กลุ่มสินค้า: ${formatNumber(grandForecastSum)} ${forecastUnitSuffix} (สูงสุด: ${topProds[0].name})`,
+        unitSuffix: forecastUnitSuffix,
+        chartType: 'bar_stacked',
+        labels: selectedMonths.map(m => m.monthYear),
+        datasets: topProds.map(p => ({
+          label: p.name,
+          data: p.vals,
+          backgroundColor: getProductColor(p.name),
+          borderRadius: 4
+        }))
+      });
+    }
+
+    const fSingle = document.getElementById('forecastProjectSingleMonthSelect');
+    const rawFSingle = fSingle ? parseInt(fSingle.value, 10) : NaN;
+    const selectedMonthIdx = !Number.isNaN(rawFSingle) ? rawFSingle : 0;
+    const targetMonth = availableForecastMonths[selectedMonthIdx];
+
+    if (targetMonth) {
+      const projectTotals = {};
+      const projectProductMap = {};
+      const allGroups = new Set();
+
+      parsedDataRowsGlobal.forEach(row => {
+        const projectCode = (row[0] || '').trim();
+        const projectName = (row[1] || row[2] || projectCode || 'ไม่ระบุชื่อโครงการ').trim();
+        const projectKey = projectCode || projectName;
+        if (typeof isProjectSelectedForPptx === 'function' && !isProjectSelectedForPptx(projectCode, projectName, projectKey)) return;
+
+        const productGroup = (row[4] || 'อื่นๆ').trim();
+        if (typeof isProductSelectedForForecastPptx === 'function' && !isProductSelectedForForecastPptx(productGroup)) return;
+
+        const unitPrice = getUnitPrice(productGroup);
+        const fUnit = parseNum(row[targetMonth.roppCol]);
+        const fVal = activeForecastMode === 'baht' ? (fUnit * unitPrice) : fUnit;
+
+        if (fVal > 0) {
+          projectTotals[projectName] = (projectTotals[projectName] || 0) + fVal;
+          if (!projectProductMap[projectName]) projectProductMap[projectName] = {};
+          projectProductMap[projectName][productGroup] = (projectProductMap[projectName][productGroup] || 0) + fVal;
+          allGroups.add(productGroup);
+        }
+      });
+
+      const sortedProjects = Object.entries(projectTotals).sort((a, b) => b[1] - a[1]);
+      const topProjects = sortedProjects.slice(0, 8).map(entry => entry[0]);
+
+      if (topProjects.length > 0) {
+        const datasets = Array.from(allGroups).map(prod => ({
+          label: prod,
+          data: topProjects.map(proj => (projectProductMap[proj] && projectProductMap[proj][prod]) || 0),
+          backgroundColor: getProductColor(prod),
+          borderRadius: 4
+        })).filter(ds => ds.data.some(v => v > 0));
+
+        chartsList.push({
+          id: 'htmlChartForecastProject',
+          badge: 'SALES FORECAST',
+          badgeColor: '#4338ca',
+          title: `คาดการณ์ยอดขายล่วงหน้า รายโครงการ — ${targetMonth.monthYear} (${forecastUnitSuffix})`,
+          subtitle: `สัดส่วนกลุ่มสินค้าที่คาดการณ์ในแต่ละโครงการ${actualFilterNote}`,
+          insight: `เดือน ${targetMonth.monthYear}: โครงการเป้าหมายอันดับ 1 คือ "${sortedProjects[0][0]}" (${formatNumber(sortedProjects[0][1])} ${forecastUnitSuffix})`,
+          unitSuffix: forecastUnitSuffix,
+          chartType: 'bar_stacked',
+          fullLabels: topProjects,
+          labels: topProjects.map(p => p.length > 20 ? p.slice(0, 20) + '...' : p),
+          datasets: datasets
+        });
+      }
+    }
+  }
+
+  return chartsList;
+}
+
+/**
+ * ฟังก์ชันหลักสำหรับสร้างและดาวน์โหลดไฟล์ Interactive HTML Slides (.html)
+ */
+async function executeInteractiveHtmlSlideExport(mode = 'combined') {
+  if (typeof pptxAvailableProjectsList !== 'undefined' && pptxAvailableProjectsList.length > 0 && selectedPptxProjectKeys.size === 0) {
+    alert('กรุณาเลือกโครงการอย่างน้อย 1 โครงการก่อนสั่งสร้างสไลด์ HTML');
+    return;
+  }
+
+  const statusBox = document.getElementById('pptxExportProgressBox');
+  const statusText = document.getElementById('pptxExportProgressText');
+  const actionBtns = document.querySelectorAll('.pptx-export-action-btn');
+  const useAiSummary = Boolean(document.getElementById('pptxAiSummarizeSiteReportCheckbox')?.checked);
+  const includeOnePage = Boolean(document.getElementById('pptxIncludeSiteOnePageSummaryCheckbox')?.checked);
+
+  if (statusBox) statusBox.classList.remove('hidden');
+  if (statusText) statusText.textContent = 'กำลังเตรียมข้อมูลสำหรับสร้าง Interactive HTML Slides...';
+  actionBtns.forEach(btn => { btn.disabled = true; });
+
+  try {
+    const rawVisits = typeof getFilteredSiteVisitsForPptx === 'function'
+      ? await getFilteredSiteVisitsForPptx()
+      : [];
+    let visits = [...rawVisits];
+
+    const chartsPayload = collectInteractiveChartsPayload();
+    const matrixData = typeof computeForecastMatrixForPptx === 'function' ? computeForecastMatrixForPptx() : null;
+    const kpiStats = typeof computeKpiStatsForSelectedProjects === 'function' ? computeKpiStatsForSelectedProjects() : null;
+
+    const hasSalesData = Boolean(
+      (kpiStats && (kpiStats.totalRopp > 0 || kpiStats.totalAct > 0 || kpiStats.filteredProjects.length > 0)) ||
+      chartsPayload.length > 0 ||
+      matrixData
+    );
+
+    if (mode === 'site_only' && visits.length === 0) {
+      alert('ไม่พบข้อมูล Site Report สำหรับโครงการที่เลือก');
+      return;
+    }
+    if (mode === 'charts_only' && !hasSalesData) {
+      alert('ไม่พบข้อมูล KPI, กราฟวิเคราะห์ หรือตารางคาดการณ์ กรุณาอัปโหลดไฟล์ยอดขาย CSV ก่อน');
+      return;
+    }
+    if (visits.length === 0 && !hasSalesData) {
+      alert('ยังไม่มีข้อมูลสำหรับสร้างสไลด์ HTML กรุณาอัปโหลดไฟล์ยอดขายหรือเพิ่มรายงานหน้างานก่อน');
+      return;
+    }
+
+    const needsSiteSlides = (mode === 'site_only' || mode === 'combined') && visits.length > 0;
+    const needsAnalyticsSlides = (mode === 'charts_only' || mode === 'combined') && hasSalesData;
+
+    let onePageSummaryData = null;
+    if (needsSiteSlides && includeOnePage && typeof prepareSiteVisitOnePageSummaryData === 'function') {
+      onePageSummaryData = await prepareSiteVisitOnePageSummaryData(rawVisits, statusText);
+    }
+
+    if (useAiSummary && needsSiteSlides && typeof prepareSummarizedSiteVisitsForPptx === 'function') {
+      try {
+        visits = await prepareSummarizedSiteVisitsForPptx(visits, statusText);
+      } catch (aiErr) {
+        if (aiErr && aiErr.message === 'MISSING_GEMINI_API_KEY') {
+          alert('กรุณาตั้งค่า Gemini API Key ก่อนใช้งานฟังก์ชัน AI สรุปรวม Site Report');
+          if (typeof openGeminiKeyModal === 'function') openGeminiKeyModal();
+          return;
+        }
+        throw aiErr;
+      }
+    }
+
+    if (statusText) statusText.textContent = 'กำลังประกอบไฟล์ Interactive HTML Presentation...';
+
+    const meta = typeof getCurrentFilterMetadataText === 'function'
+      ? getCurrentFilterMetadataText()
+      : { projLabel: 'โครงการทั้งหมด', unitLabel: 'บาท', dateLabel: new Date().toLocaleDateString('th-TH') };
+
+    const unitText = getUnitSuffix();
+    const matrixUnitText = typeof getMatrixUnitSuffix === 'function' ? getMatrixUnitSuffix() : unitText;
+
+    // เตรียมข้อมูล Site Visits (รวม Mini-KPI และรูปภาพเรียงปก ⭐ ขึ้นก่อน)
+    const enrichedVisits = needsSiteSlides ? visits.map(item => {
+      const miniKpi = typeof getProjectSalesMiniKpi === 'function'
+        ? getProjectSalesMiniKpi(item.projectId, item.projectName)
+        : null;
+      const rawImgs = (Array.isArray(item.images) && item.images.length > 0)
+        ? [...item.images]
+        : (item.imageData ? [{ base64Data: item.imageData, mimeType: item.mimeType || 'image/jpeg', isCover: false }] : []);
+
+      rawImgs.sort((a, b) => (b?.isCover ? 1 : 0) - (a?.isCover ? 1 : 0));
+
+      const cleanImages = rawImgs.slice(0, 6).map(img => ({
+        dataUrl: `data:${img.mimeType || 'image/jpeg'};base64,${String(img.base64Data || '').replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, '')}`,
+        isCover: Boolean(img.isCover)
+      }));
+
+      const formattedDates = typeof collectAllUniqueVisitDates === 'function'
+        ? (collectAllUniqueVisitDates([item]) || item.visitDate || '-')
+        : (item.visitDate || '-');
+
+      return {
+        projectId: item.projectId || '-',
+        projectName: item.projectName || 'ไม่ระบุชื่อโครงการ',
+        contractor: item.contractor || '-',
+        visitDate: formattedDates,
+        riskLevel: item.riskLevel || 'Low',
+        siteProgress: item.siteProgress || '-',
+        materialForecast: item.materialForecast || '-',
+        issuesAndRisks: item.issuesAndRisks || '-',
+        nextWeekActions: item.nextWeekActions || '-',
+        miniKpi: (miniKpi && miniKpi.hasData) ? miniKpi : null,
+        images: cleanImages
+      };
+    }) : [];
+
+    // เตรียมข้อมูล One-Page Gallery Photos
+    const enrichedOnePage = onePageSummaryData ? {
+      totalProjects: onePageSummaryData.totalProjects,
+      soldScgProductCount: onePageSummaryData.soldScgProductCount,
+      totalVisits: onePageSummaryData.totalVisits,
+      projectSummaries: onePageSummaryData.projectSummaries || [],
+      galleryPhotos: (onePageSummaryData.galleryPhotos || []).map(p => ({
+        projectName: p.projectName || 'หน้างาน',
+        visitDate: p.visitDate || '',
+        isCover: Boolean(p.isCover),
+        dataUrl: `data:${p.mimeType || 'image/jpeg'};base64,${String(p.base64Data || '').replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, '')}`
+      }))
+    } : null;
+
+    const deckPayload = {
+      title: mode === 'site_only'
+        ? 'รายงานความคืบหน้าหน้างาน (Interactive Site Report)'
+        : mode === 'charts_only'
+          ? 'รายงานวิเคราะห์ยอดขาย กราฟ และตารางคาดการณ์ (Interactive Analytics)'
+          : 'Executive Sales & Site Visit Interactive Presentation',
+      subtitle: mode === 'site_only'
+        ? 'สรุปผลการเข้าเยี่ยมหน้างาน แผนเรียกสินค้า ความเสี่ยง และแกลเลอรีภาพถ่ายแบบโต้ตอบได้'
+        : 'สรุปตัวชี้วัด KPI, เปรียบเทียบ Ropp vs Actual, กราฟวิเคราะห์, ตารางคาดการณ์ และรายงานหน้างาน',
+      meta,
+      unitText,
+      matrixUnitText,
+      needsAnalyticsSlides,
+      needsSiteSlides,
+      kpiStats: needsAnalyticsSlides ? kpiStats : null,
+      charts: needsAnalyticsSlides ? chartsPayload : [],
+      matrixData: needsAnalyticsSlides ? matrixData : null,
+      onePageSummary: enrichedOnePage,
+      visits: enrichedVisits
+    };
+
+    const htmlDocumentString = buildStandaloneInteractiveHtmlDocument(deckPayload);
+
+    const dateStamp = new Date().toISOString().slice(0, 10);
+    let projSlug = '_All_Projects';
+    if (typeof pptxAvailableProjectsList !== 'undefined' && pptxAvailableProjectsList.length > 0 && selectedPptxProjectKeys.size < pptxAvailableProjectsList.length) {
+      if (selectedPptxProjectKeys.size === 1) {
+        const onlyProj = pptxAvailableProjectsList.find(p => selectedPptxProjectKeys.has(p.key));
+        const rawName = onlyProj ? (onlyProj.id || onlyProj.name) : 'Selected';
+        projSlug = `_${String(rawName).replace(/[^a-zA-Z0-9ก-๙_-]/g, '_').slice(0, 25)}`;
+      } else {
+        projSlug = `_${selectedPptxProjectKeys.size}_Projects`;
+      }
+    }
+
+    const blob = new Blob([htmlDocumentString], { type: 'text/html;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Interactive_Slides${projSlug}_${dateStamp}.html`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+
+    if (typeof closePptxExportModal === 'function') {
+      closePptxExportModal();
+    }
+  } catch (err) {
+    console.error('Interactive HTML Slide Export Error:', err);
+    alert('เกิดข้อผิดพลาดในการสร้างไฟล์สไลด์ HTML: ' + err.message);
+  } finally {
+    if (statusBox) statusBox.classList.add('hidden');
+    actionBtns.forEach(btn => { btn.disabled = false; });
+  }
+}
+
+/**
+ * สร้างโค้ด HTML5 + CSS + Vanilla JS ฉบับสมบูรณ์สำหรับไฟล์สไลด์ Interactive
+ */
+function buildStandaloneInteractiveHtmlDocument(payload) {
+  // ป้องกันการปิดแท็ก </script> โดยบังเอิญภายในข้อมูล JSON
+  const safeJsonPayload = JSON.stringify(payload).replace(/<\/script>/gi, '<\\/script>');
+
+  return `<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>${escapeHtml(payload.title)}</title>
+  <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    :root {
+      --navy-dark: #0b1120;
+      --navy: #0f172a;
+      --slate-800: #1e293b;
+      --slate-600: #475569;
+      --slate-500: #64748b;
+      --slate-400: #94a3b8;
+      --border: #e2e8f0;
+      --bg: #f1f5f9;
+      --white: #ffffff;
+      --indigo: #4338ca;
+      --indigo-soft: #eef2ff;
+      --emerald: #059669;
+      --emerald-soft: #ecfdf5;
+      --sky: #0284c7;
+      --sky-soft: #f0f9ff;
+      --amber: #d97706;
+      --amber-soft: #fffbeb;
+      --rose: #e11d48;
+      --rose-soft: #fff1f2;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Prompt', -apple-system, BlinkMacSystemFont, sans-serif;
+      background: #0f172a;
+      color: var(--navy);
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Top Control Bar */
+    .deck-toolbar {
+      height: 54px;
+      background: #0b1120;
+      border-bottom: 1px solid rgba(255,255,255,0.1);
+      color: #f8fafc;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 16px;
+      gap: 12px;
+      shrink: 0;
+      z-index: 30;
+    }
+    .toolbar-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .brand-dot {
+      width: 10px; height: 10px; border-radius: 50%;
+      background: #38bdf8; box-shadow: 0 0 10px #38bdf8; shrink: 0;
+    }
+    .deck-doc-title {
+      font-size: 13px; font-weight: 600; color: #e2e8f0;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .toolbar-controls { display: flex; align-items: center; gap: 8px; shrink: 0; }
+    .tb-btn {
+      background: rgba(255,255,255,0.08);
+      border: 1px solid rgba(255,255,255,0.14);
+      color: #f8fafc;
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 6px 12px;
+      border-radius: 10px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.15s ease;
+    }
+    .tb-btn:hover:not(:disabled) { background: rgba(255,255,255,0.18); }
+    .tb-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+    .tb-btn.primary { background: #4f46e5; border-color: #6366f1; }
+    .tb-btn.primary:hover:not(:disabled) { background: #4338ca; }
+    .slide-counter-pill {
+      background: rgba(56, 189, 248, 0.15);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      color: #7dd3fc;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 5px 12px;
+      border-radius: 999px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Progress Bar */
+    .progress-track { height: 3px; background: rgba(255,255,255,0.08); width: 100%; }
+    .progress-fill { height: 100%; background: linear-gradient(90deg, #38bdf8, #818cf8); transition: width 0.25s ease; width: 0%; }
+
+    /* Main Slide Stage */
+    .stage-wrapper {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 14px;
+      overflow: hidden;
+      position: relative;
+    }
+    .slide-card {
+      width: 100%;
+      max-width: 1340px;
+      height: 100%;
+      max-height: 760px;
+      background: #f8fafc;
+      border-radius: 18px;
+      box-shadow: 0 25px 60px rgba(0,0,0,0.45);
+      display: none;
+      flex-direction: column;
+      overflow: hidden;
+      animation: slideFadeIn 0.22s ease-out;
+    }
+    .slide-card.active { display: flex; }
+
+    @keyframes slideFadeIn {
+      from { opacity: 0; transform: translateY(6px) scale(0.995); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+
+    /* Cover Slide */
+    .cover-slide {
+      background: linear-gradient(135deg, #0b1120 0%, #0f172a 68%, #1e1b4b 100%);
+      color: white;
+      display: none;
+      grid-template-columns: 1fr 340px;
+    }
+    .cover-slide.active { display: grid; }
+    .cover-main {
+      padding: 56px 52px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      border-right: 1px solid rgba(99, 102, 241, 0.35);
+      position: relative;
+    }
+    .cover-eyebrow {
+      color: #38bdf8;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      margin-bottom: 14px;
+    }
+    .cover-title {
+      font-size: clamp(24px, 3.2vw, 40px);
+      font-weight: 700;
+      line-height: 1.2;
+      margin-bottom: 18px;
+      border-left: 5px solid #38bdf8;
+      padding-left: 20px;
+    }
+    .cover-subtitle {
+      font-size: clamp(14px, 1.4vw, 17px);
+      color: #cbd5e1;
+      line-height: 1.6;
+      max-width: 720px;
+      padding-left: 25px;
+    }
+    .cover-side {
+      background: rgba(15, 23, 42, 0.75);
+      padding: 48px 32px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 22px;
+    }
+    .meta-item-label { font-size: 11px; font-weight: 700; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.05em; }
+    .meta-item-value { font-size: 14px; font-weight: 600; color: #f8fafc; margin-top: 4px; line-height: 1.45; }
+
+    /* Standard Slide Header & Body */
+    .slide-header {
+      background: var(--white);
+      border-bottom: 1px solid var(--border);
+      padding: 14px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      shrink: 0;
+    }
+    .header-left { display: flex; align-items: center; gap: 14px; min-width: 0; }
+    .slide-badge {
+      padding: 5px 12px;
+      border-radius: 8px;
+      color: white;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      shrink: 0;
+    }
+    .slide-title-group { min-width: 0; }
+    .slide-title { font-size: 17px; font-weight: 700; color: var(--navy); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .slide-subtitle { font-size: 12px; color: var(--slate-500); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    .slide-body {
+      flex: 1;
+      padding: 16px 24px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .slide-footer {
+      background: var(--white);
+      border-top: 1px solid var(--border);
+      padding: 7px 24px;
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--slate-400);
+      shrink: 0;
+    }
+
+    /* KPI Grid */
+    .kpi-grid-5 { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+    .kpi-grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+    .kpi-box {
+      background: var(--white);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px 14px;
+      position: relative;
+      overflow: hidden;
+    }
+    .kpi-box::before {
+      content: ''; position: absolute; top: 0; left: 0; right: 0; height: 4px;
+      background: var(--accent, var(--indigo));
+    }
+    .kpi-label { font-size: 11px; font-weight: 600; color: var(--slate-500); }
+    .kpi-value { font-size: 20px; font-weight: 700; color: var(--navy); margin: 4px 0; font-variant-numeric: tabular-nums; }
+    .kpi-sub { font-size: 10.5px; color: var(--slate-400); }
+
+    /* Insight Banner */
+    .insight-bar {
+      background: var(--white);
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--accent, var(--indigo));
+      border-radius: 10px;
+      padding: 9px 14px;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--slate-800);
+    }
+
+    /* Interactive Table Controls & Table */
+    .panel-box {
+      background: var(--white);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+      min-height: 0;
+    }
+    .table-tools {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+    .search-input {
+      padding: 6px 12px;
+      border: 1px solid #cbd5e1;
+      border-radius: 9px;
+      font-family: inherit;
+      font-size: 12px;
+      width: 260px;
+      max-width: 100%;
+    }
+    .search-input:focus { outline: none; border-color: var(--indigo); box-shadow: 0 0 0 3px rgba(67,56,202,0.12); }
+
+    .table-scroll {
+      flex: 1;
+      overflow: auto;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+    }
+    table.exec-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+      text-align: left;
+    }
+    table.exec-table th {
+      background: #0f172a;
+      color: #ffffff;
+      font-weight: 600;
+      padding: 9px 12px;
+      position: sticky;
+      top: 0;
+      z-index: 5;
+      white-space: nowrap;
+      user-select: none;
+    }
+    table.exec-table th.sortable { cursor: pointer; }
+    table.exec-table th.sortable:hover { background: #1e293b; }
+    table.exec-table td {
+      padding: 8px 12px;
+      border-bottom: 1px solid #f1f5f9;
+      vertical-align: top;
+    }
+    table.exec-table tr:nth-child(even) td { background: #f8fafc; }
+    table.exec-table tr:hover td { background: #eef2ff; }
+    .num { text-align: right; font-variant-numeric: tabular-nums; }
+    .center { text-align: center; }
+
+    /* Chart Container */
+    .chart-canvas-wrap {
+      flex: 1;
+      min-height: 320px;
+      position: relative;
+      background: var(--white);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+    }
+
+    /* Site Visit Layout */
+    .site-grid {
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      gap: 14px;
+      flex: 1;
+      min-height: 0;
+    }
+    .site-grid.no-photos { grid-template-columns: 1fr; }
+    .site-sections { display: flex; flex-direction: column; gap: 10px; overflow-y: auto; }
+    .sec-card {
+      background: var(--white);
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--accent, var(--slate-800));
+      border-radius: 11px;
+      padding: 10px 14px;
+    }
+    .sec-title { font-size: 12px; font-weight: 700; color: var(--accent, var(--slate-800)); margin-bottom: 4px; }
+    .sec-text { font-size: 12.5px; color: var(--slate-800); line-height: 1.55; white-space: pre-line; }
+
+    .photo-panel {
+      background: var(--white);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      overflow-y: auto;
+    }
+    .photo-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+      flex: 1;
+    }
+    .photo-grid.single { grid-template-columns: 1fr; }
+    .photo-thumb {
+      border-radius: 10px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      background: #f1f5f9;
+      position: relative;
+      cursor: zoom-in;
+      min-height: 130px;
+    }
+    .photo-thumb img {
+      width: 100%; height: 100%; object-fit: cover; display: block;
+      transition: transform 0.2s ease;
+    }
+    .photo-thumb:hover img { transform: scale(1.04); }
+    .cover-star {
+      position: absolute; top: 6px; left: 6px;
+      background: #f59e0b; color: white; font-size: 10px; font-weight: 700;
+      padding: 2px 7px; border-radius: 999px;
+    }
+
+    .risk-pill {
+      padding: 5px 12px; border-radius: 999px; font-size: 11.5px; font-weight: 700; shrink: 0;
+    }
+    .risk-Low { background: var(--emerald-soft); color: var(--emerald); border: 1px solid #a7f3d0; }
+    .risk-Medium { background: var(--amber-soft); color: var(--amber); border: 1px solid #fde68a; }
+    .risk-High { background: var(--rose-soft); color: var(--rose); border: 1px solid #fecdd3; }
+
+    /* One-Page Split */
+    .onepage-grid {
+      display: grid;
+      grid-template-columns: 1.55fr 0.85fr;
+      gap: 14px;
+      flex: 1;
+      min-height: 0;
+    }
+
+    /* Slide Overview Grid Modal & Lightbox Modal */
+    .overlay-modal {
+      position: fixed; inset: 0;
+      background: rgba(11, 17, 32, 0.85);
+      backdrop-filter: blur(6px);
+      z-index: 60;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .overlay-modal.open { display: flex; }
+    .grid-modal-box {
+      background: #1e293b;
+      border: 1px solid rgba(255,255,255,0.15);
+      border-radius: 18px;
+      width: 100%;
+      max-width: 1100px;
+      max-height: 85vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      color: white;
+    }
+    .grid-modal-header {
+      padding: 14px 20px;
+      border-bottom: 1px solid rgba(255,255,255,0.1);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .slides-thumb-grid {
+      padding: 18px;
+      overflow-y: auto;
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+      gap: 12px;
+    }
+    .thumb-card {
+      background: #0f172a;
+      border: 2px solid rgba(255,255,255,0.12);
+      border-radius: 12px;
+      padding: 12px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .thumb-card:hover { border-color: #38bdf8; transform: translateY(-2px); }
+    .thumb-card.current { border-color: #6366f1; background: #1e1b4b; }
+    .thumb-num { font-size: 11px; font-weight: 700; color: #38bdf8; margin-bottom: 4px; }
+    .thumb-title { font-size: 12.5px; font-weight: 600; color: #f8fafc; line-height: 1.4; }
+
+    .lightbox-img {
+      max-width: 92vw; max-height: 82vh; border-radius: 14px;
+      box-shadow: 0 20px 50px rgba(0,0,0,0.6);
+    }
+
+    @media (max-width: 900px) {
+      .cover-slide.active { grid-template-columns: 1fr; overflow-y: auto; }
+      .cover-main { padding: 28px 24px; border-right: none; border-bottom: 1px solid rgba(99,102,241,0.3); }
+      .cover-side { padding: 24px; }
+      .kpi-grid-5 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .site-grid, .onepage-grid { grid-template-columns: 1fr; }
+      .stage-wrapper { padding: 8px; }
+    }
+
+    @media print {
+      body { background: white; height: auto; overflow: visible; }
+      .deck-toolbar, .progress-track, .table-tools, .overlay-modal { display: none !important; }
+      .stage-wrapper { display: block; padding: 0; }
+      .slide-card {
+        display: flex !important;
+        height: 100vh;
+        max-height: none;
+        border-radius: 0;
+        box-shadow: none;
+        page-break-after: always;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Top Interactive Control Bar -->
+  <div class="deck-toolbar">
+    <div class="toolbar-left">
+      <span class="brand-dot"></span>
+      <span class="deck-doc-title" id="toolbarTitle">Interactive Presentation</span>
+    </div>
+    <div class="toolbar-controls">
+      <button type="button" class="tb-btn" id="btnPrevSlide" onclick="prevSlide()">◀ ก่อนหน้า</button>
+      <span class="slide-counter-pill" id="slideCounterPill">1 / 1</span>
+      <button type="button" class="tb-btn primary" id="btnNextSlide" onclick="nextSlide()">ถัดไป ▶</button>
+      <button type="button" class="tb-btn" onclick="openSlideGridModal()" title="ดูสารบัญสไลด์ทั้งหมด">📑 สารบัญ</button>
+      <button type="button" class="tb-btn" onclick="toggleDeckFullscreen()" title="ขยายเต็มจอ">⛶ เต็มจอ</button>
+      <button type="button" class="tb-btn" onclick="window.print()" title="พิมพ์หรือบันทึกเป็น PDF">🖨️ พิมพ์</button>
+    </div>
+  </div>
+  <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
+
+  <!-- Slide Stage -->
+  <div class="stage-wrapper" id="slideStage"></div>
+
+  <!-- Slide Grid Overview Modal -->
+  <div class="overlay-modal" id="slideGridModal" onclick="if(event.target===this) closeSlideGridModal()">
+    <div class="grid-modal-box">
+      <div class="grid-modal-header">
+        <strong style="font-size:15px;">📑 สารบัญสไลด์ทั้งหมด (คลิกเพื่อไปยังหน้าที่ต้องการ)</strong>
+        <button type="button" class="tb-btn" onclick="closeSlideGridModal()">✖ ปิด</button>
+      </div>
+      <div class="slides-thumb-grid" id="slidesThumbGrid"></div>
+    </div>
+  </div>
+
+  <!-- Photo Lightbox Modal -->
+  <div class="overlay-modal" id="photoLightboxModal" onclick="if(event.target===this) closePhotoLightbox()">
+    <div style="text-align:center;">
+      <img id="lightboxImgEl" class="lightbox-img" src="" alt="Zoom Photo">
+      <div id="lightboxCaptionEl" style="color:#e2e8f0; font-size:13px; margin-top:10px; font-weight:600;"></div>
+      <button type="button" class="tb-btn" style="margin-top:10px;" onclick="closePhotoLightbox()">✖ ปิดภาพขยาย</button>
+    </div>
+  </div>
+
+  <!-- Embedded Slide Deck Data -->
+  <script id="slideDeckPayload" type="application/json">${safeJsonPayload}</script>
+
+  <script>
+    const deckData = JSON.parse(document.getElementById('slideDeckPayload').textContent);
+    let currentSlideIdx = 0;
+    let totalSlidesCount = 0;
+    const chartInstances = {};
+    let topProjectsSortState = { col: 'totalAct', asc: false };
+    let matrixSortState = { col: 'total', asc: false };
+
+    function esc(str) {
+      if (str === null || str === undefined) return '';
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function fmtNum(n) {
+      return (Number(n) || 0).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+
+    function buildAllSlides() {
+      const stage = document.getElementById('slideStage');
+      document.getElementById('toolbarTitle').textContent = deckData.title;
+      const slidesHtml = [];
+
+      // 1. Cover Slide
+      slidesHtml.push(\`
+        <section class="slide-card cover-slide" data-slide-title="หน้าปก: \${esc(deckData.title)}">
+          <div class="cover-main">
+            <div class="cover-eyebrow">INTERACTIVE EXECUTIVE PRESENTATION</div>
+            <h1 class="cover-title">\${esc(deckData.title)}</h1>
+            <p class="cover-subtitle">\${esc(deckData.subtitle)}</p>
+          </div>
+          <div class="cover-side">
+            <div>
+              <div class="meta-item-label">ขอบเขตโครงการ</div>
+              <div class="meta-item-value">\${esc(deckData.meta.projLabel)}</div>
+            </div>
+            <div>
+              <div class="meta-item-label">หน่วยแสดงผลข้อมูล</div>
+              <div class="meta-item-value" style="color:#34d399;">\${esc(deckData.meta.unitLabel)}</div>
+            </div>
+            <div>
+              <div class="meta-item-label">วันที่จัดทำรายงาน</div>
+              <div class="meta-item-value">\${esc(deckData.meta.dateLabel)}</div>
+            </div>
+            <div style="margin-top:auto; font-size:11px; color:#64748b;">
+              💡 ใช้ปุ่มลูกศร ◀ ▶ บนคีย์บอร์ด หรือคลิกบนกราฟและตารางเพื่อโต้ตอบข้อมูลได้ทันที
+            </div>
+          </div>
+        </section>
+      \`);
+
+      // 2. KPI & Interactive Top Projects Slide
+      if (deckData.needsAnalyticsSlides && deckData.kpiStats) {
+        const s = deckData.kpiStats;
+        const u = esc(deckData.unitText);
+        slidesHtml.push(\`
+          <section class="slide-card" data-slide-title="สรุปตัวชี้วัดหลัก (Executive KPI & Top Projects)">
+            <div class="slide-header">
+              <div class="header-left">
+                <span class="slide-badge" style="background:#4338ca;">EXECUTIVE KPI</span>
+                <div class="slide-title-group">
+                  <div class="slide-title">สรุปตัวชี้วัดยอดขายและโอกาสทางธุรกิจ (\${esc(deckData.meta.projLabel)})</div>
+                  <div class="slide-subtitle">ข้อมูล ณ วันที่ \${esc(deckData.meta.dateLabel)} • พิมพ์ค้นหาหรือคลิกหัวตารางเพื่อเรียงลำดับได้ทันที</div>
+                </div>
+              </div>
+            </div>
+            <div class="slide-body">
+              <div class="kpi-grid-5">
+                <div class="kpi-box" style="--accent:#2563eb;">
+                  <div class="kpi-label">มูลค่าโอกาสรวม (\${u})</div>
+                  <div class="kpi-value" style="color:#2563eb;">\${fmtNum(s.totalRopp)}</div>
+                  <div class="kpi-sub">Total Opportunity (Ropp)</div>
+                </div>
+                <div class="kpi-box" style="--accent:#059669;">
+                  <div class="kpi-label">ยอดขายจริงรวม (\${u})</div>
+                  <div class="kpi-value" style="color:#059669;">\${fmtNum(s.totalAct)}</div>
+                  <div class="kpi-sub">Total Actual Sales</div>
+                </div>
+                <div class="kpi-box" style="--accent:#4338ca;">
+                  <div class="kpi-label">อัตราความสำเร็จ (Realized)</div>
+                  <div class="kpi-value" style="color:#4338ca;">\${esc(s.realizeRate)}%</div>
+                  <div class="kpi-sub">Actual / Opportunity Ratio</div>
+                </div>
+                <div class="kpi-box" style="--accent:#d97706;">
+                  <div class="kpi-label">โครงการ Cross-sell</div>
+                  <div class="kpi-value" style="color:#d97706;">\${s.crossSellCount} โครงการ</div>
+                  <div class="kpi-sub">ซื้อจริงมากกว่า 1 กลุ่มสินค้า</div>
+                </div>
+                <div class="kpi-box" style="--accent:#e11d48;">
+                  <div class="kpi-label">Actual หาย &gt; 2 เดือน</div>
+                  <div class="kpi-value" style="color:#e11d48;">\${s.inactiveCount} รายการ</div>
+                  <div class="kpi-sub">อดีต: \${fmtNum(s.inactiveRev)} \${u}</div>
+                </div>
+              </div>
+
+              <div class="panel-box">
+                <div class="table-tools">
+                  <strong style="font-size:13px;">ตารางผลงานรายโครงการ (Interactive Table)</strong>
+                  <input type="text" class="search-input" id="topProjSearchInput" oninput="renderTopProjectsTable()" placeholder="🔍 ค้นหาชื่อโครงการ, รหัส หรือสินค้า...">
+                </div>
+                <div class="table-scroll">
+                  <table class="exec-table">
+                    <thead>
+                      <tr>
+                        <th class="sortable" onclick="sortTopProjects('id')">รหัสโครงการ ⇅</th>
+                        <th class="sortable" onclick="sortTopProjects('name')">ชื่อโครงการ ⇅</th>
+                        <th>สินค้าที่เกิด Actual แล้ว</th>
+                        <th class="num sortable" onclick="sortTopProjects('totalRopp')">ยอดโอกาส (\${u}) ⇅</th>
+                        <th class="num sortable" onclick="sortTopProjects('totalAct')">ยอดจริง (\${u}) ⇅</th>
+                        <th class="center sortable" onclick="sortTopProjects('rate')">% Realized ⇅</th>
+                      </tr>
+                    </thead>
+                    <tbody id="topProjectsTableBody"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+            <div class="slide-footer">
+              <span>Interactive Sales Analytics Deck</span>
+              <span class="footer-page-num"></span>
+            </div>
+          </section>
+        \`);
+      }
+
+      // 3. Interactive Chart Slides
+      if (deckData.needsAnalyticsSlides && Array.isArray(deckData.charts)) {
+        deckData.charts.forEach(c => {
+          slidesHtml.push(\`
+            <section class="slide-card" data-slide-title="\${esc(c.title)}" data-chart-id="\${esc(c.id)}">
+              <div class="slide-header">
+                <div class="header-left">
+                  <span class="slide-badge" style="background:\${esc(c.badgeColor)};">\${esc(c.badge)}</span>
+                  <div class="slide-title-group">
+                    <div class="slide-title">\${esc(c.title)}</div>
+                    <div class="slide-subtitle">\${esc(c.subtitle)}</div>
+                  </div>
+                </div>
+              </div>
+              <div class="slide-body">
+                \${c.insight ? \`<div class="insight-bar" style="--accent:\${esc(c.badgeColor)};">💡 KEY INSIGHT: \${esc(c.insight)}</div>\` : ''}
+                <div class="chart-canvas-wrap">
+                  <canvas id="\${esc(c.id)}"></canvas>
+                </div>
+              </div>
+              <div class="slide-footer">
+                <span>\${esc(c.badge)} • Interactive Chart</span>
+                <span class="footer-page-num"></span>
+              </div>
+            </section>
+          \`);
+        });
+      }
+
+      // 4. Interactive Forecast Matrix Slide
+      if (deckData.needsAnalyticsSlides && deckData.matrixData) {
+        const m = deckData.matrixData;
+        const mu = esc(deckData.matrixUnitText);
+        slidesHtml.push(\`
+          <section class="slide-card" data-slide-title="ตารางคาดการณ์ยอดขายล่วงหน้า — เดือน \${esc(m.monthName)}">
+            <div class="slide-header">
+              <div class="header-left">
+                <span class="slide-badge" style="background:#4338ca;">FORECAST MATRIX</span>
+                <div class="slide-title-group">
+                  <div class="slide-title">ตารางคาดการณ์ยอดขายล่วงหน้า — เดือน \${esc(m.monthName)} (\${mu})</div>
+                  <div class="slide-subtitle">โครงการ × กลุ่มสินค้า (\${m.projects.length} โครงการ, \${m.products.length} กลุ่มสินค้า) • ค้นหาและคลิกหัวตารางเพื่อเรียงลำดับได้</div>
+                </div>
+              </div>
+            </div>
+            <div class="slide-body">
+              <div class="panel-box">
+                <div class="table-tools">
+                  <strong style="font-size:13px;">ยอดรวมคาดการณ์ทั้งสิ้น: <span style="color:#4338ca;">\${fmtNum(m.grandTotal)} \${mu}</span></strong>
+                  <input type="text" class="search-input" id="matrixSearchInputHtml" oninput="renderMatrixTableHtml()" placeholder="🔍 ค้นหาชื่อโครงการ หรือ รหัส...">
+                </div>
+                <div class="table-scroll">
+                  <table class="exec-table">
+                    <thead id="matrixTableHeadHtml"></thead>
+                    <tbody id="matrixTableBodyHtml"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+            <div class="slide-footer">
+              <span>Forecast Matrix — \${esc(m.monthName)}</span>
+              <span class="footer-page-num"></span>
+            </div>
+          </section>
+        \`);
+      }
+
+      // 5. Site Visit Executive One-Page Summary Slide
+      if (deckData.needsSiteSlides && deckData.onePageSummary) {
+        const op = deckData.onePageSummary;
+        const photosHtml = (op.galleryPhotos || []).slice(0, 3).map((ph, idx) => \`
+          <div class="photo-thumb" onclick="openPhotoLightbox('\${ph.dataUrl}', '\${esc(ph.projectName)}')">
+            <img src="\${ph.dataUrl}" alt="Site Photo">
+            \${ph.isCover ? '<span class="cover-star">⭐ รูปปก</span>' : ''}
+            <div style="position:absolute;bottom:0;left:0;right:0;background:rgba(15,23,42,0.82);color:white;font-size:11px;padding:4px 8px;font-weight:600;">
+              \${idx + 1}. \${esc(ph.projectName)}
+            </div>
+          </div>
+        \`).join('');
+
+        slidesHtml.push(\`
+          <section class="slide-card" data-slide-title="สรุปภาพรวมการเข้าเยี่ยมหน้างาน (Site Visit One-Page)">
+            <div class="slide-header">
+              <div class="header-left">
+                <span class="slide-badge" style="background:#0284c7;">EXECUTIVE ONE-PAGE</span>
+                <div class="slide-title-group">
+                  <div class="slide-title">สรุปภาพรวมการเข้าเยี่ยมหน้างาน (Site Visit Summary)</div>
+                  <div class="slide-subtitle">ขอบเขต: \${esc(deckData.meta.projLabel)} • คลิกที่ภาพถ่ายเพื่อขยายดูภาพใหญ่</div>
+                </div>
+              </div>
+            </div>
+            <div class="slide-body">
+              <div class="kpi-grid-3">
+                <div class="kpi-box" style="--accent:#0284c7;">
+                  <div class="kpi-label">โครงการที่เข้าดูแล (On-board)</div>
+                  <div class="kpi-value">\${op.totalProjects} โครงการ</div>
+                  <div class="kpi-sub">จำนวนโครงการที่มีรายงานหน้างาน</div>
+                </div>
+                <div class="kpi-box" style="--accent:#059669;">
+                  <div class="kpi-label">กลุ่มสินค้า SCG ที่มียอดขายจริง</div>
+                  <div class="kpi-value">\${op.soldScgProductCount} กลุ่มสินค้า</div>
+                  <div class="kpi-sub">เกิดยอดขายจริง (Actual) ในขอบเขตที่เลือก</div>
+                </div>
+                <div class="kpi-box" style="--accent:#4338ca;">
+                  <div class="kpi-label">จำนวนการเข้า Site ให้บริการ</div>
+                  <div class="kpi-value">\${op.totalVisits} ครั้ง</div>
+                  <div class="kpi-sub">จำนวนรอบการเข้าตรวจและติดตามหน้างาน</div>
+                </div>
+              </div>
+
+              <div class="onepage-grid">
+                <div class="panel-box">
+                  <div class="table-tools">
+                    <strong style="font-size:13px;">สรุปสินค้าที่เกี่ยวข้องและสาระสำคัญรายโครงการ</strong>
+                    <select id="onePageRiskFilter" onchange="renderOnePageTableHtml()" style="padding:5px 10px;border:1px solid #cbd5e1;border-radius:8px;font-family:inherit;font-size:12px;">
+                      <option value="all">สถานะความเสี่ยงทั้งหมด</option>
+                      <option value="High">เฉพาะวิกฤต (High Risk)</option>
+                      <option value="Medium">เฉพาะเฝ้าระวัง (Medium Risk)</option>
+                      <option value="Low">เฉพาะปกติ (Low Risk)</option>
+                    </select>
+                  </div>
+                  <div class="table-scroll">
+                    <table class="exec-table">
+                      <thead>
+                        <tr>
+                          <th style="width:24%;">โครงการ</th>
+                          <th style="width:24%;">สินค้าที่เกี่ยวข้อง</th>
+                          <th>สรุปสาระสำคัญของแต่ละสินค้า</th>
+                        </tr>
+                      </thead>
+                      <tbody id="onePageSummaryTableBody"></tbody>
+                    </table>
+                  </div>
+                </div>
+
+                <div class="photo-panel">
+                  <strong style="font-size:13px;">📸 ภาพถ่ายหน้างานไฮไลต์ (คลิกเพื่อซูม)</strong>
+                  \${photosHtml
+                    ? \`<div style="display:flex;flex-direction:column;gap:8px;flex:1;">\${photosHtml}</div>\`
+                    : \`<div style="flex:1;display:flex;align-items:center;justify-content:center;color:#94a3b8;font-size:12px;">ไม่มีรูปถ่ายหน้างานแนบ</div>\`}
+                </div>
+              </div>
+            </div>
+            <div class="slide-footer">
+              <span>Executive Site Visit One-Page Summary</span>
+              <span class="footer-page-num"></span>
+            </div>
+          </section>
+        \`);
+      }
+
+      // 6. Individual Site Visit Slides
+      if (deckData.needsSiteSlides && Array.isArray(deckData.visits)) {
+        deckData.visits.forEach((v, idx) => {
+          const riskNorm = String(v.riskLevel || 'Low').includes('High') ? 'High' : String(v.riskLevel || 'Low').includes('Med') ? 'Medium' : 'Low';
+          const riskLabel = riskNorm === 'High' ? 'วิกฤต (High Risk)' : riskNorm === 'Medium' ? 'เฝ้าระวัง (Medium Risk)' : 'ปกติ (Low Risk)';
+          const hasPhotos = Array.isArray(v.images) && v.images.length > 0;
+
+          const miniKpiBar = v.miniKpi ? \`
+            <div class="insight-bar" style="--accent:#4338ca;">
+              📊 PROJECT SALES KPI: โอกาส (Ropp) \${fmtNum(v.miniKpi.ropp)} \${esc(v.miniKpi.unitSuffix)} | ยอดจริง \${fmtNum(v.miniKpi.act)} \${esc(v.miniKpi.unitSuffix)} | โอกาสคงเหลือ \${fmtNum(v.miniKpi.gap)} \${esc(v.miniKpi.unitSuffix)} | Realized \${Number(v.miniKpi.rate || 0).toFixed(1)}%
+            </div>
+          \` : '';
+
+          const photosGridHtml = hasPhotos ? \`
+            <div class="photo-panel">
+              <strong style="font-size:13px;">📸 รูปถ่ายประกอบหน้างาน (\${v.images.length} รูป • คลิกเพื่อขยาย)</strong>
+              <div class="photo-grid \${v.images.length === 1 ? 'single' : ''}">
+                \${v.images.map((img, pIdx) => \`
+                  <div class="photo-thumb" onclick="openPhotoLightbox('\${img.dataUrl}', '\${esc(v.projectName)} (รูปที่ \${pIdx + 1})')">
+                    <img src="\${img.dataUrl}" alt="Site Photo">
+                    \${img.isCover ? '<span class="cover-star">⭐ ปก</span>' : ''}
+                  </div>
+                \`).join('')}
+              </div>
+            </div>
+          \` : '';
+
+          slidesHtml.push(\`
+            <section class="slide-card" data-slide-title="Site Report: \${esc(v.projectName)}">
+              <div class="slide-header">
+                <div class="header-left">
+                  <span class="slide-badge" style="background:#0284c7;">SITE REPORT #\${idx + 1}</span>
+                  <div class="slide-title-group">
+                    <div class="slide-title">\${esc(v.projectName)} \${v.projectId && v.projectId !== '-' ? \`(\${esc(v.projectId)})\` : ''}</div>
+                    <div class="slide-subtitle">ผู้รับเหมา: \${esc(v.contractor)} • วันที่เข้าตรวจ: \${esc(v.visitDate)}</div>
+                  </div>
+                </div>
+                <span class="risk-pill risk-\${riskNorm}">\${riskLabel}</span>
+              </div>
+              <div class="slide-body">
+                \${miniKpiBar}
+                <div class="site-grid \${hasPhotos ? '' : 'no-photos'}">
+                  <div class="site-sections">
+                    <div class="sec-card" style="--accent:#1e293b;">
+                      <div class="sec-title">1. ความคืบหน้า &amp; การใช้งานสินค้า</div>
+                      <div class="sec-text">\${esc(v.siteProgress)}</div>
+                    </div>
+                    <div class="sec-card" style="--accent:#4338ca;">
+                      <div class="sec-title">2. แผนเรียกสินค้า (Material Forecast)</div>
+                      <div class="sec-text">\${esc(v.materialForecast)}</div>
+                    </div>
+                    <div class="sec-card" style="--accent:#e11d48;">
+                      <div class="sec-title">3. ปัญหา / ความเสี่ยงหน้างาน</div>
+                      <div class="sec-text">\${esc(v.issuesAndRisks)}</div>
+                    </div>
+                    <div class="sec-card" style="--accent:#059669;">
+                      <div class="sec-title">4. สิ่งที่ต้องติดตามต่อ</div>
+                      <div class="sec-text">\${esc(v.nextWeekActions)}</div>
+                    </div>
+                  </div>
+                  \${photosGridHtml}
+                </div>
+              </div>
+              <div class="slide-footer">
+                <span>Site Report — \${esc(v.projectName)}</span>
+                <span class="footer-page-num"></span>
+              </div>
+            </section>
+          \`);
+        });
+      }
+
+      stage.innerHTML = slidesHtml.join('');
+      const allCards = Array.from(document.querySelectorAll('.slide-card'));
+      totalSlidesCount = allCards.length;
+
+      allCards.forEach((card, i) => {
+        const footerNum = card.querySelector('.footer-page-num');
+        if (footerNum) footerNum.textContent = \`Slide \${i + 1} / \${totalSlidesCount}\`;
+      });
+
+      renderTopProjectsTable();
+      renderMatrixTableHtml();
+      renderOnePageTableHtml();
+      renderSlideThumbnails();
+      goToSlide(0);
+    }
+
+    function goToSlide(index) {
+      const allCards = Array.from(document.querySelectorAll('.slide-card'));
+      if (allCards.length === 0) return;
+
+      currentSlideIdx = Math.max(0, Math.min(index, allCards.length - 1));
+      allCards.forEach((card, idx) => {
+        if (idx === currentSlideIdx) {
+          card.classList.add('active');
+          const chartId = card.getAttribute('data-chart-id');
+          if (chartId) {
+            requestAnimationFrame(() => initOrResizeSlideChart(chartId));
+          }
+        } else {
+          card.classList.remove('active');
+        }
+      });
+
+      document.getElementById('slideCounterPill').textContent = \`\${currentSlideIdx + 1} / \${totalSlidesCount}\`;
+      document.getElementById('btnPrevSlide').disabled = currentSlideIdx === 0;
+      document.getElementById('btnNextSlide').disabled = currentSlideIdx === totalSlidesCount - 1;
+
+      const pct = totalSlidesCount > 1 ? ((currentSlideIdx + 1) / totalSlidesCount) * 100 : 100;
+      document.getElementById('progressFill').style.width = pct + '%';
+      renderSlideThumbnails();
+    }
+
+    function nextSlide() { goToSlide(currentSlideIdx + 1); }
+    function prevSlide() { goToSlide(currentSlideIdx - 1); }
+
+    function initOrResizeSlideChart(chartId) {
+      if (typeof Chart === 'undefined') return;
+      if (chartInstances[chartId]) {
+        chartInstances[chartId].resize();
+        return;
+      }
+      const cfg = (deckData.charts || []).find(c => c.id === chartId);
+      const canvas = document.getElementById(chartId);
+      if (!cfg || !canvas) return;
+
+      const isHorizontal = cfg.chartType === 'bar_horizontal';
+      const isStacked = cfg.chartType === 'bar_stacked';
+      const isCombo = cfg.chartType === 'combo_monthly';
+
+      const scalesOpt = isCombo ? {
+        x: { grid: { display: false }, ticks: { font: { family: 'Prompt', size: 11 } } },
+        y: { type: 'linear', position: 'left', ticks: { font: { family: 'Prompt', size: 11 }, callback: v => v.toLocaleString() } },
+        y1: { type: 'linear', position: 'right', min: 0, suggestedMax: 100, grid: { drawOnChartArea: false }, ticks: { font: { family: 'Prompt', size: 11 }, color: '#d97706', callback: v => v + '%' } }
+      } : {
+        x: { stacked: isStacked, ticks: { font: { family: 'Prompt', size: 11 }, callback: isHorizontal ? (v => v.toLocaleString()) : undefined } },
+        y: { stacked: isStacked, ticks: { font: { family: 'Prompt', size: 11 }, callback: !isHorizontal ? (v => v.toLocaleString()) : undefined } }
+      };
+
+      chartInstances[chartId] = new Chart(canvas.getContext('2d'), {
+        type: 'bar',
+        data: { labels: cfg.labels, datasets: cfg.datasets },
+        options: {
+          indexAxis: isHorizontal ? 'y' : 'x',
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: 'index', intersect: false },
+          plugins: {
+            legend: { position: 'top', labels: { font: { family: 'Prompt', size: 12 }, boxWidth: 13 } },
+            tooltip: {
+              callbacks: {
+                title: (items) => {
+                  const idx = items[0]?.dataIndex;
+                  return (cfg.fullLabels && cfg.fullLabels[idx]) ? cfg.fullLabels[idx] : (items[0]?.label || '');
+                },
+                label: (ctx) => {
+                  if (ctx.dataset.yAxisID === 'y1') {
+                    return \`\${ctx.dataset.label}: \${Number(ctx.raw || 0).toFixed(1)}%\`;
+                  }
+                  return \`\${ctx.dataset.label}: \${fmtNum(ctx.raw)} \${cfg.unitSuffix}\`;
+                }
+              }
+            }
+          },
+          scales: scalesOpt
+        }
+      });
+    }
+
+    function renderTopProjectsTable() {
+      const tbody = document.getElementById('topProjectsTableBody');
+      if (!tbody || !deckData.kpiStats) return;
+      const term = (document.getElementById('topProjSearchInput')?.value || '').toLowerCase().trim();
+      let list = [...(deckData.kpiStats.filteredProjects || [])];
+
+      if (term) {
+        list = list.filter(p =>
+          (p.name || '').toLowerCase().includes(term) ||
+          (p.id || '').toLowerCase().includes(term) ||
+          (p.boughtProducts || []).some(b => b.toLowerCase().includes(term))
+        );
+      }
+
+      const { col, asc } = topProjectsSortState;
+      list.sort((a, b) => {
+        if (col === 'name' || col === 'id') {
+          return asc
+            ? String(a[col] || '').localeCompare(String(b[col] || ''), 'th')
+            : String(b[col] || '').localeCompare(String(a[col] || ''), 'th');
+        }
+        return asc ? ((a[col] || 0) - (b[col] || 0)) : ((b[col] || 0) - (a[col] || 0));
+      });
+
+      if (list.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="6" class="center" style="padding:18px;color:#94a3b8;">ไม่พบข้อมูลโครงการตามคำค้นหา</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = list.map(p => {
+        const bought = (p.boughtProducts && p.boughtProducts.length > 0) ? p.boughtProducts.join(', ') : '-';
+        const rateStr = p.totalRopp > 0 ? \`\${Number(p.rate || 0).toFixed(1)}%\` : (p.totalAct > 0 ? '100%+' : '0.0%');
+        return \`
+          <tr>
+            <td style="font-family:monospace;color:#64748b;">\${esc(p.id || '-')}</td>
+            <td style="font-weight:600;color:#0f172a;">\${esc(p.name)}</td>
+            <td style="color:#475569;">\${esc(bought)}</td>
+            <td class="num" style="color:#2563eb;">\${fmtNum(p.totalRopp)}</td>
+            <td class="num" style="color:#059669;font-weight:700;">\${fmtNum(p.totalAct)}</td>
+            <td class="center" style="color:#4338ca;font-weight:700;">\${rateStr}</td>
+          </tr>
+        \`;
+      }).join('');
+    }
+
+    function sortTopProjects(col) {
+      if (topProjectsSortState.col === col) {
+        topProjectsSortState.asc = !topProjectsSortState.asc;
+      } else {
+        topProjectsSortState.col = col;
+        topProjectsSortState.asc = false;
+      }
+      renderTopProjectsTable();
+    }
+
+    function renderMatrixTableHtml() {
+      const thead = document.getElementById('matrixTableHeadHtml');
+      const tbody = document.getElementById('matrixTableBodyHtml');
+      if (!thead || !tbody || !deckData.matrixData) return;
+
+      const m = deckData.matrixData;
+      const mu = esc(deckData.matrixUnitText);
+      const term = (document.getElementById('matrixSearchInputHtml')?.value || '').toLowerCase().trim();
+
+      thead.innerHTML = \`
+        <tr>
+          <th class="sortable" onclick="sortMatrixHtml('name')">ชื่อโครงการ / รหัส ⇅</th>
+          <th class="num sortable" style="background:#312e81;" onclick="sortMatrixHtml('total')">ยอดรวม (\${mu}) ⇅</th>
+          \${m.products.map(prod => \`<th class="num sortable" onclick="sortMatrixHtml('\${esc(prod)}')">\${esc(prod)} ⇅</th>\`).join('')}
+        </tr>
+      \`;
+
+      let projects = [...m.projects];
+      if (term) {
+        projects = projects.filter(p =>
+          (p.name || '').toLowerCase().includes(term) || (p.code || '').toLowerCase().includes(term)
+        );
+      }
+
+      const { col, asc } = matrixSortState;
+      projects.sort((a, b) => {
+        if (col === 'name') {
+          return asc ? a.name.localeCompare(b.name, 'th') : b.name.localeCompare(a.name, 'th');
+        }
+        if (col === 'total') {
+          return asc ? (a.total - b.total) : (b.total - a.total);
+        }
+        const valA = (m.matrix[a.key] && m.matrix[a.key][col]) || 0;
+        const valB = (m.matrix[b.key] && m.matrix[b.key][col]) || 0;
+        return asc ? (valA - valB) : (valB - valA);
+      });
+
+      if (projects.length === 0) {
+        tbody.innerHTML = \`<tr><td colspan="\${m.products.length + 2}" class="center" style="padding:18px;color:#94a3b8;">ไม่พบโครงการตามคำค้นหา</td></tr>\`;
+        return;
+      }
+
+      const rowsHtml = projects.map(p => \`
+        <tr>
+          <td>
+            <div style="font-weight:600;color:#0f172a;">\${esc(p.name)}</div>
+            <div style="font-size:10.5px;font-family:monospace;color:#94a3b8;">\${esc(p.code || '-')}</div>
+          </td>
+          <td class="num" style="font-weight:700;color:#4338ca;background:#eef2ff;">\${fmtNum(p.total)}</td>
+          \${m.products.map(prod => {
+            const v = (m.matrix[p.key] && m.matrix[p.key][prod]) || 0;
+            return \`<td class="num" style="color:\${v > 0 ? '#0f172a' : '#cbd5e1'};font-weight:\${v > 0 ? '600' : '400'};">\${v > 0 ? fmtNum(v) : '-'}</td>\`;
+          }).join('')}
+        </tr>
+      \`).join('');
+
+      const footerRow = \`
+        <tr style="background:#e2e8f0;font-weight:700;">
+          <td>รวมทั้งสิ้น</td>
+          <td class="num" style="color:#4338ca;">\${fmtNum(m.grandTotal)}</td>
+          \${m.products.map(prod => \`<td class="num">\${fmtNum(m.productTotals[prod] || 0)}</td>\`).join('')}
+        </tr>
+      \`;
+
+      tbody.innerHTML = rowsHtml + footerRow;
+    }
+
+    function sortMatrixHtml(col) {
+      if (matrixSortState.col === col) {
+        matrixSortState.asc = !matrixSortState.asc;
+      } else {
+        matrixSortState.col = col;
+        matrixSortState.asc = false;
+      }
+      renderMatrixTableHtml();
+    }
+
+    function renderOnePageTableHtml() {
+      const tbody = document.getElementById('onePageSummaryTableBody');
+      if (!tbody || !deckData.onePageSummary) return;
+      const riskFilter = document.getElementById('onePageRiskFilter')?.value || 'all';
+
+      let list = deckData.onePageSummary.projectSummaries || [];
+      if (riskFilter !== 'all') {
+        list = list.filter(p => p.risk === riskFilter);
+      }
+
+      if (list.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="3" class="center" style="padding:16px;color:#94a3b8;">ไม่พบโครงการตามระดับความเสี่ยงที่เลือก</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = list.map(p => \`
+        <tr>
+          <td style="font-weight:700;color:#0f172a;">
+            \${esc(p.projectName)}
+            \${p.projectId && p.projectId !== '-' ? \`<div style="font-size:10.5px;color:#64748b;font-family:monospace;">(\${esc(p.projectId)})</div>\` : ''}
+          </td>
+          <td style="font-weight:600;color:#0f766e;background:#f0fdfa;white-space:pre-line;">\${esc(p.productsText)}</td>
+          <td style="color:#1e293b;white-space:pre-line;line-height:1.5;">\${esc(p.productSummaryText)}</td>
+        </tr>
+      \`).join('');
+    }
+
+    function renderSlideThumbnails() {
+      const grid = document.getElementById('slidesThumbGrid');
+      if (!grid) return;
+      const allCards = Array.from(document.querySelectorAll('.slide-card'));
+      grid.innerHTML = allCards.map((c, idx) => \`
+        <div class="thumb-card \${idx === currentSlideIdx ? 'current' : ''}" onclick="goToSlide(\${idx}); closeSlideGridModal();">
+          <div class="thumb-num">SLIDE \${idx + 1}</div>
+          <div class="thumb-title">\${esc(c.getAttribute('data-slide-title') || 'สไลด์ที่ ' + (idx + 1))}</div>
+        </div>
+      \`).join('');
+    }
+
+    function openSlideGridModal() { document.getElementById('slideGridModal').classList.add('open'); }
+    function closeSlideGridModal() { document.getElementById('slideGridModal').classList.remove('open'); }
+
+    function openPhotoLightbox(src, caption) {
+      document.getElementById('lightboxImgEl').src = src;
+      document.getElementById('lightboxCaptionEl').textContent = caption || '';
+      document.getElementById('photoLightboxModal').classList.add('open');
+    }
+    function closePhotoLightbox() { document.getElementById('photoLightboxModal').classList.remove('open'); }
+
+    function toggleDeckFullscreen() {
+      if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen().catch(() => {});
+      } else {
+        document.exitFullscreen().catch(() => {});
+      }
+    }
+
+    // Keyboard & Touch Swipe Navigation
+    document.addEventListener('keydown', (e) => {
+      if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+      if (e.key === 'ArrowRight' || e.key === ' ') { e.preventDefault(); nextSlide(); }
+      else if (e.key === 'ArrowLeft') { e.preventDefault(); prevSlide(); }
+      else if (e.key === 'Escape') { closeSlideGridModal(); closePhotoLightbox(); }
+    });
+
+    let touchStartX = 0;
+    document.addEventListener('touchstart', (e) => { touchStartX = e.changedTouches[0].screenX; }, { passive: true });
+    document.addEventListener('touchend', (e) => {
+      const diff = e.changedTouches[0].screenX - touchStartX;
+      if (Math.abs(diff) > 55) {
+        if (diff < 0) nextSlide();
+        else prevSlide();
+      }
+    }, { passive: true });
+
+    window.addEventListener('DOMContentLoaded', buildAllSlides);
+  </script>
+</body>
+</html>`;
+}
+
+window.openHtmlSlideExportModal = openHtmlSlideExportModal;
+window.executeInteractiveHtmlSlideExport = executeInteractiveHtmlSlideExport;

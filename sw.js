@@ -1,28 +1,29 @@
 /**
  * Service Worker - sw.js
  * จัดการ Caching ด้วยกลยุทธ์ Network-First สำหรับโหมด Offline PWA
- * ปรับปรุง (v32):
- * 1. อัปเดตเวอร์ชันแคชเป็น sales-analytics-v32 และอัปเดต Query Version ของ pptx-export.js เป็น ?v=24
- * 2. แยก Pre-cache เฉพาะไฟล์ Local ในขั้นตอน install เพื่อป้องกัน Service Worker ติดตั้งล้มเหลวหาก CDN ภายนอกติดขัด
- * 3. แคชไฟล์ CDN (Tailwind, Chart.js, PapaParse, SheetJS, PptxGenJS, Google Fonts) แบบ Runtime ในขั้นตอน fetch อัตโนมัติ
+ * ปรับปรุง (v33):
+ * 1. อัปเดตเวอร์ชันแคชเป็น sales-analytics-v33 และอัปเดต Query Version เป็น ?v=24 ตรงกับ index.html
+ * 2. เพิ่มไฟล์โมดูลใหม่ html-slide-export.js?v=24 ลงในรายการ LOCAL_ASSETS เพื่อรองรับการทำงานแบบ Offline
+ * 3. แยก Pre-cache เฉพาะไฟล์ Local ในขั้นตอน install และแคชไฟล์ CDN แบบ Runtime ในขั้นตอน fetch อัตโนมัติ
  */
 
-const CACHE_NAME = 'sales-analytics-v32';
+const CACHE_NAME = 'sales-analytics-v33';
 
 // รายการไฟล์ Local ในโปรเจกต์ที่จะแคชไว้ล่วงหน้าตอนติดตั้ง (Pre-cache)
 const LOCAL_ASSETS = [
   './',
   './index.html',
-  './style.css?v=23',
+  './style.css?v=24',
   './manifest.json',
   './icon.png',
-  './db.js?v=23',
-  './state.js?v=23',
-  './dealer.js?v=23',
-  './forecast.js?v=23',
-  './site-visit.js?v=23',
-  './sales-engine.js?v=23',
-  './pptx-export.js?v=24'
+  './db.js?v=24',
+  './state.js?v=24',
+  './dealer.js?v=24',
+  './forecast.js?v=24',
+  './site-visit.js?v=24',
+  './sales-engine.js?v=24',
+  './pptx-export.js?v=24',
+  './html-slide-export.js?v=24'
 ];
 
 self.addEventListener('install', (event) => {
