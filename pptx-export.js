@@ -1,8 +1,8 @@
 /**
- * PowerPoint Export Module (pptx-export.js) — Executive Edition (v33)
+ * PowerPoint Export Module (pptx-export.js) — Executive Edition (v34)
  * สร้างไฟล์ PowerPoint (.pptx) ด้วย PptxGenJS แบบ Widescreen 16:9 ดีไซน์ระดับผู้บริหารทีมขาย
- * คงฟังก์ชันการทำงานเดิมทั้งหมด 100% พร้อมปรับปรุง v33:
- * - เพิ่มสไลด์ "แผนผังพอร์ตโครงการ (Portfolio Quadrant: โอกาส vs % Realized)" ต่อจากหน้า Executive KPI
+ * คงฟังก์ชันการทำงานเดิมทั้งหมด 100% พร้อมปรับปรุง v34:
+ * - ปรับกราฟ "แผนผังพอร์ตโครงการ (Portfolio Quadrant)" ให้แกน X = จำนวนกลุ่มสินค้าที่ซื้อจริง (กลุ่มสินค้า) และขนาดฟอง (r) = มูลค่าโอกาส (Ropp)
  * - เลือกโครงการแบบ Multi-Select (1 โครงการ, หลายโครงการ หรือทั้งหมด)
  * - ตัดชื่อโครงการที่ยาวเกิน 20 ตัวอักษรเหลือ 20 ตัวอักษรในหัวข้อสไลด์เพื่อไม่ให้ล้นขอบ
  * - หน้าสรุปรวม Site Visit ทั้งหมดใน 1 หน้า (Executive One-Page Summary)
@@ -1154,7 +1154,10 @@ function getForecastActualFilterNote() {
 }
 
 /**
- * สร้างชุดข้อมูลแผนผังพอร์ตโครงการ (Portfolio Quadrant: โอกาส vs % Realized) สำหรับโครงการที่เลือก
+ * สร้างชุดข้อมูลแผนผังพอร์ตโครงการ (Portfolio Quadrant)
+ * - แกน X = จำนวนกลุ่มสินค้าที่ซื้อจริง (Cross-sell Breadth)
+ * - แกน Y = อัตราความสำเร็จ (% Realized)
+ * - ขนาดฟอง (r) = แปรผันตามมูลค่าโอกาส (Ropp)
  */
 function buildPortfolioQuadrantDataForExport() {
   if (!Array.isArray(projectList) || projectList.length === 0) return null;
@@ -1174,6 +1177,8 @@ function buildPortfolioQuadrantDataForExport() {
   const avgRopp = topPortfolio.length > 0
     ? topPortfolio.reduce((s, p) => s + (p.totalRopp || 0), 0) / topPortfolio.length
     : 0;
+  const maxRopp = topPortfolio.reduce((m, p) => Math.max(m, p.totalRopp || 0), 0);
+  const maxProdCount = topPortfolio.reduce((m, p) => Math.max(m, Array.isArray(p.boughtProducts) ? p.boughtProducts.length : 0), 0);
 
   const starPoints = [];
   const pushPoints = [];
@@ -1182,18 +1187,22 @@ function buildPortfolioQuadrantDataForExport() {
 
   topPortfolio.forEach(p => {
     const prodCount = Array.isArray(p.boughtProducts) ? p.boughtProducts.length : 0;
+    const roppVal = p.totalRopp || 0;
     const rateVal = Number(p.rate || 0);
     const cappedRate = Math.min(150, Number(rateVal.toFixed(1)));
-    const gapVal = p.remainingGap !== undefined ? p.remainingGap : Math.max(0, (p.totalRopp || 0) - (p.totalAct || 0));
+    const gapVal = p.remainingGap !== undefined ? p.remainingGap : Math.max(0, roppVal - (p.totalAct || 0));
+    const bubbleRadius = maxRopp > 0
+      ? Math.max(6, Math.min(26, 6 + Math.sqrt(roppVal / maxRopp) * 20))
+      : 8;
 
     const pt = {
-      x: p.totalRopp || 0,
+      x: prodCount,
       y: cappedRate,
-      r: Math.max(6, Math.min(22, 6 + prodCount * 2.5)),
+      r: Number(bubbleRadius.toFixed(1)),
       meta: {
         id: p.id || '-',
         name: p.name || 'ไม่ระบุชื่อโครงการ',
-        ropp: p.totalRopp || 0,
+        ropp: roppVal,
         act: p.totalAct || 0,
         gap: gapVal,
         rate: rateVal,
@@ -1203,7 +1212,7 @@ function buildPortfolioQuadrantDataForExport() {
 
     if (rateVal >= 50) {
       starPoints.push(pt);
-    } else if ((p.totalRopp || 0) >= avgRopp) {
+    } else if (roppVal >= avgRopp) {
       pushPoints.push(pt);
       pushTotalGap += gapVal;
     } else {
@@ -1211,11 +1220,13 @@ function buildPortfolioQuadrantDataForExport() {
     }
   });
 
-  const insightText = `พอร์ต Top ${topPortfolio.length} โครงการ: กลุ่มผลงานดี (Realized ≥ 50%) ${starPoints.length} โครงการ  |  กลุ่มเป้าหมายเร่งปิดการขาย ${pushPoints.length} โครงการ (โอกาสคงเหลือรวม ${formatNumber(pushTotalGap)} ${unitSuffix})`;
+  const insightText = `พอร์ต Top ${topPortfolio.length} โครงการ: กลุ่มผลงานดี (Realized ≥ 50%) ${starPoints.length} โครงการ  |  กลุ่มเป้าหมายเร่งปิดการขาย (ฟองใหญ่ Ropp สูง) ${pushPoints.length} โครงการ (โอกาสคงเหลือรวม ${formatNumber(pushTotalGap)} ${unitSuffix})`;
 
   return {
     unitSuffix,
     avgRopp,
+    maxRopp,
+    maxProdCount,
     totalCount: topPortfolio.length,
     starPoints,
     pushPoints,
@@ -1251,8 +1262,8 @@ function collectAvailableChartConfigs() {
     {
       id: 'portfolioBubbleChart',
       available: hasPortfolioData,
-      title: `แผนผังพอร์ตโครงการ (Portfolio Quadrant: โอกาส vs % Realized) (${dealerUnitText})`,
-      subtitle: 'แกน X = มูลค่าโอกาส (Ropp) • แกน Y = อัตราความสำเร็จ (% Realized) • ขนาดฟอง = จำนวนกลุ่มสินค้าที่ซื้อ (Cross-sell)',
+      title: `แผนผังพอร์ตโครงการ (จำนวนกลุ่มสินค้าที่ซื้อ vs % Realized) (${dealerUnitText})`,
+      subtitle: 'แกน X = จำนวนกลุ่มสินค้าที่ซื้อจริง • แกน Y = อัตราความสำเร็จ (% Realized) • ขนาดฟอง = มูลค่าโอกาส (Ropp)',
       category: 'Portfolio Strategy'
     },
     {
@@ -1520,7 +1531,6 @@ function renderOffscreenChartPngForSelectedProjects(chartId) {
     if (!pq) return null;
     insightText = pq.insightText;
 
-    // ปลั๊กอินวาดชื่อโครงการกำกับฟองอากาศขนาดใหญ่บนสไลด์ PowerPoint
     const bubbleLabelPlugin = {
       id: 'pptxBubbleLabels',
       afterDatasetsDraw(chart) {
@@ -1537,7 +1547,6 @@ function renderOffscreenChartPngForSelectedProjects(chartId) {
           meta.data.forEach((element, idx) => {
             const rawPt = dataset.data[idx];
             if (!rawPt || !rawPt.meta) return;
-            // แสดงป้ายชื่อเฉพาะฟองสำคัญในกลุ่มผลงานดีหรือกลุ่มเป้าหมายเร่งปิดการขาย (สูงสุด 14 จุดเพื่อไม่ให้ทับซ้อน)
             if (dsIdx <= 1 && idx < 7) {
               const label = truncateProjectName20(rawPt.meta.name);
               const radius = element.options?.radius || rawPt.r || 8;
@@ -1561,7 +1570,7 @@ function renderOffscreenChartPngForSelectedProjects(chartId) {
             borderWidth: 2
           },
           {
-            label: 'เป้าหมายเร่งปิดการขาย (โอกาสสูง • Realized < 50%)',
+            label: 'เป้าหมายเร่งปิดการขาย (โอกาส Ropp สูง • Realized < 50%)',
             data: pq.pushPoints,
             backgroundColor: 'rgba(245, 158, 11, 0.78)',
             borderColor: '#d97706',
@@ -1589,9 +1598,17 @@ function renderOffscreenChartPngForSelectedProjects(chartId) {
         },
         scales: {
           x: {
-            title: { display: true, text: `มูลค่าโอกาส (Ropp - ${pq.unitSuffix})`, font: { family: 'Tahoma', size: 12, weight: 'bold' }, color: '#334155' },
+            min: 0,
+            suggestedMax: Math.max(4, (pq.maxProdCount || 0) + 1),
+            title: { display: true, text: 'จำนวนกลุ่มสินค้าที่ซื้อจริง (กลุ่มสินค้า)', font: { family: 'Tahoma', size: 12, weight: 'bold' }, color: '#334155' },
             grid: commonGridOpt,
-            ticks: { font: { family: 'Tahoma', size: 11 }, color: '#475569', callback: (v) => v.toLocaleString() }
+            ticks: {
+              stepSize: 1,
+              precision: 0,
+              font: { family: 'Tahoma', size: 11 },
+              color: '#475569',
+              callback: (v) => `${v} กลุ่ม`
+            }
           },
           y: {
             min: 0,

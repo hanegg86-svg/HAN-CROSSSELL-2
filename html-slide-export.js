@@ -3,7 +3,7 @@
  * สร้างไฟล์นำเสนอรูปแบบ Interactive HTML (.html) จบในไฟล์เดียว (Self-Contained)
  * คุณสมบัติ Interactive ภายในไฟล์ที่ส่งออก:
  * 1. Slide Navigation ครบครัน: ปุ่มเลื่อนซ้าย/ขวา, คีย์บอร์ด (ลูกศร / Space / Esc), ปัดหน้าจอ (Touch Swipe), Fullscreen และหน้าสารบัญ Slide Grid
- * 2. Live Interactive Charts (Chart.js): รวมถึงกราฟแผนผังพอร์ตโครงการ (Portfolio Quadrant Bubble Chart) ที่ชี้ดูตัวเลข Tooltip ละเอียดและเปิด-ปิดกลุ่มสีได้สดๆ
+ * 2. Live Interactive Charts (Chart.js): รวมถึงกราฟแผนผังพอร์ตโครงการ (แกน X = จำนวนกลุ่มสินค้าที่ซื้อจริง, แกน Y = % Realized, ขนาดฟอง = มูลค่าโอกาส Ropp)
  * 3. Searchable & Sortable Tables: ค้นหาโครงการและคลิกหัวตารางเพื่อเรียงลำดับได้ทั้งตาราง Top Projects และตาราง Forecast Matrix
  * 4. Site Visit Interactive Gallery & Risk Filter: กดซูมดูรูปถ่ายหน้างานเต็มจอ (Lightbox) และสลับดูเฉพาะงานที่มีความเสี่ยงได้
  * 5. ใช้ข้อมูลและระบบสรุป AI (gemini-3.5-flash-lite) ชุดเดียวกับโมดูล Export รายงาน
@@ -38,7 +38,7 @@ function collectInteractiveChartsPayload() {
 
   const chartsList = [];
 
-  // 0. แผนผังพอร์ตโครงการ (Portfolio Quadrant: โอกาส vs % Realized)
+  // 0. แผนผังพอร์ตโครงการ (แกน X = จำนวนกลุ่มสินค้าที่ซื้อจริง, แกน Y = % Realized, ขนาดฟอง = มูลค่าโอกาส Ropp)
   if (typeof buildPortfolioQuadrantDataForExport === 'function') {
     const pq = buildPortfolioQuadrantDataForExport();
     if (pq) {
@@ -46,10 +46,11 @@ function collectInteractiveChartsPayload() {
         id: 'htmlChartPortfolioBubble',
         badge: 'PORTFOLIO STRATEGY',
         badgeColor: '#d97706',
-        title: `แผนผังพอร์ตโครงการ (Portfolio Quadrant: โอกาส vs % Realized) (${pq.unitSuffix})`,
-        subtitle: 'แกน X = มูลค่าโอกาส (Ropp) • แกน Y = อัตราความสำเร็จ (% Realized) • ขนาดฟอง = จำนวนกลุ่มสินค้าที่ซื้อ (ชี้ที่ฟองเพื่อดูรายละเอียด)',
+        title: `แผนผังพอร์ตโครงการ (จำนวนกลุ่มสินค้าที่ซื้อ vs % Realized) (${pq.unitSuffix})`,
+        subtitle: 'แกน X = จำนวนกลุ่มสินค้าที่ซื้อจริง • แกน Y = อัตราความสำเร็จ (% Realized) • ขนาดฟอง = มูลค่าโอกาส (Ropp)',
         insight: pq.insightText,
         unitSuffix: pq.unitSuffix,
+        maxProdCount: pq.maxProdCount || 4,
         chartType: 'bubble_portfolio',
         datasets: [
           {
@@ -60,7 +61,7 @@ function collectInteractiveChartsPayload() {
             borderWidth: 1.8
           },
           {
-            label: 'เป้าหมายเร่งปิดการขาย (โอกาสสูง • Realized < 50%)',
+            label: 'เป้าหมายเร่งปิดการขาย (โอกาส Ropp สูง • Realized < 50%)',
             data: pq.pushPoints,
             backgroundColor: 'rgba(245, 158, 11, 0.80)',
             borderColor: '#d97706',
@@ -1479,6 +1480,7 @@ function buildStandaloneInteractiveHtmlDocument(payload) {
           options: {
             responsive: true,
             maintainAspectRatio: false,
+            layout: { padding: { top: 14, right: 18, left: 6, bottom: 4 } },
             plugins: {
               legend: { position: 'top', labels: { font: { family: 'Prompt', size: 12 }, boxWidth: 13 } },
               tooltip: {
@@ -1491,10 +1493,10 @@ function buildStandaloneInteractiveHtmlDocument(payload) {
                     const m = ctx.raw?.meta;
                     if (!m) return '';
                     return [
-                      \`โอกาส (Ropp): \${fmtNum(m.ropp)} \${cfg.unitSuffix}\`,
+                      \`จำนวนกลุ่มสินค้าที่ซื้อ: \${m.prodCount} สินค้า\`,
+                      \`ขนาดฟอง — โอกาส (Ropp): \${fmtNum(m.ropp)} \${cfg.unitSuffix}\`,
                       \`ยอดจริง (Act): \${fmtNum(m.act)} \${cfg.unitSuffix} (\${Number(m.rate || 0).toFixed(1)}%)\`,
-                      \`โอกาสคงเหลือ (Gap): \${fmtNum(m.gap)} \${cfg.unitSuffix}\`,
-                      \`จำนวนกลุ่มสินค้าที่ซื้อ: \${m.prodCount} สินค้า\`
+                      \`โอกาสคงเหลือ (Gap): \${fmtNum(m.gap)} \${cfg.unitSuffix}\`
                     ];
                   }
                 }
@@ -1502,13 +1504,20 @@ function buildStandaloneInteractiveHtmlDocument(payload) {
             },
             scales: {
               x: {
-                title: { display: true, text: \`มูลค่าโอกาส (Ropp - \${cfg.unitSuffix})\`, font: { family: 'Prompt', size: 12, weight: 'bold' } },
-                ticks: { font: { family: 'Prompt', size: 11 }, callback: v => v.toLocaleString() },
+                min: 0,
+                suggestedMax: Math.max(4, (cfg.maxProdCount || 0) + 1),
+                title: { display: true, text: 'จำนวนกลุ่มสินค้าที่ซื้อจริง (กลุ่มสินค้า)', font: { family: 'Prompt', size: 12, weight: 'bold' } },
+                ticks: {
+                  stepSize: 1,
+                  precision: 0,
+                  font: { family: 'Prompt', size: 11 },
+                  callback: v => v + ' กลุ่ม'
+                },
                 grid: { color: '#f1f5f9' }
               },
               y: {
                 min: 0,
-                suggestedMax: 100,
+                suggestedMax: 105,
                 title: { display: true, text: 'อัตราความสำเร็จ (% Realized)', font: { family: 'Prompt', size: 12, weight: 'bold' } },
                 ticks: { font: { family: 'Prompt', size: 11 }, callback: v => v + '%' },
                 grid: { color: '#f1f5f9' }

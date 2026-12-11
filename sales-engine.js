@@ -12,7 +12,7 @@
  * 8. รองรับตัวกรองย่อยสำหรับสลับหน่วยแสดงผล (บาท / หน่วยสินค้า) แยกอิสระระหว่างกราฟ Sales Forecast และตาราง Matrix คาดการณ์ยอดขาย รวมถึงตัวกรองเฉพาะสินค้าที่เคยเกิด Actual (Dealer)
  * 9. ใช้ตารางราคาต่อหน่วยเฉพาะจากไฟล์ราคา CSV ที่อัปโหลดเท่านั้น (ไม่ใช้ราคาฝังในโค้ด)
  * 10. ซิงค์รายการสินค้าจาก MATERIALNAME (ช่อง O) ของไฟล์ Dealer เข้ากับตัวกรองกราฟเปรียบเทียบเสมอ
- * 11. (v31) แก้บั๊กช่องค้นหา Cross-sell Modal, เพิ่มคอลัมน์โอกาสคงเหลือ (Remaining Gap), กราฟ Portfolio Quadrant Bubble Chart, Activity Dot Matrix (6 เดือนล่าสุด) ในตาราง Inactive และแถบสถานะข้อมูล/ตัวกรอง
+ * 11. (v34) ปรับกราฟ Portfolio Quadrant Bubble Chart ให้แกน X = จำนวนกลุ่มสินค้าที่ซื้อจริง, แกน Y = % Realized และขนาดฟอง (r) แปรผันตามมูลค่าโอกาส (Ropp)
  */
 
 function toggleMobileHeaderTools() {
@@ -318,7 +318,6 @@ function processSalesCSV(rows) {
 
   allMonthHeadersGlobal = monthHeaders;
 
-  // คำนวณช่วงเดือนที่มีผลตาม Master Period Filter บน Header
   const { startIdx: activeStartIdx, endIdx: activeEndIdx } = getEffectiveMasterMonthRange();
 
   let futureMonthHeaders = monthHeaders.filter(m => {
@@ -333,7 +332,6 @@ function processSalesCSV(rows) {
   }
   availableForecastMonths = futureMonthHeaders;
 
-  // หาดัชนี 6 เดือนล่าสุดที่ไม่ใช่เดือนในอนาคต สำหรับ Activity Dot Matrix ในตาราง Inactive
   const pastOrCurrentIndices = [];
   monthHeaders.forEach((m, idx) => {
     let isNotFuture = true;
@@ -352,7 +350,7 @@ function processSalesCSV(rows) {
   const prodGroupSet = new Set();
   const projectsMapUnique = new Map();
   const projectsMap = {};
-  const mergedPastActivityMap = new Map(); // ใช้รวบรวมยอดซื้อจริงในอดีตตามโครงการเป้าหมายสำหรับคำนวณ Inactive
+  const mergedPastActivityMap = new Map();
 
   function ensureProjectEntry(key, code, name) {
     if (!projectsMap[key]) {
@@ -389,7 +387,6 @@ function processSalesCSV(rows) {
 
     ensureProjectEntry(projectKey, projectCode, projectName);
 
-    // ตรวจสอบกฎการรวมโครงการ (ย้ายเฉพาะ Actual ไปยัง Main Project โดยคง Ropp ไว้ที่โครงการเดิม)
     const mergedTarget = typeof getMergedTargetProjectInfo === 'function'
       ? getMergedTargetProjectInfo(projectCode, projectName, projectKey)
       : null;
@@ -411,7 +408,6 @@ function processSalesCSV(rows) {
       const rVal = displayMode === 'baht' ? (rUnit * unitPrice) : rUnit;
       const aVal = displayMode === 'baht' ? (aUnit * unitPrice) : aUnit;
 
-      // รวมยอดเฉพาะเดือนที่อยู่ในช่วงเวลาที่เลือกบน Header (Master Period Filter)
       if (mIdx >= activeStartIdx && mIdx <= activeEndIdx) {
         rowRoppUnitSum += rUnit;
         rowActUnitSum += aUnit;
@@ -419,7 +415,6 @@ function processSalesCSV(rows) {
         rowActSum += aVal;
       }
 
-      // สะสมประวัติการซื้อจริงในอดีตตามโครงการเป้าหมาย (actualTargetKey) เพื่อตรวจ Inactive (เทียบกับปัจจุบันเสมอ)
       let isNotFuture = true;
       if (m.parsedDate) {
         if (m.parsedDate.year > currentYear || (m.parsedDate.year === currentYear && m.parsedDate.month > currentMonth)) {
@@ -442,7 +437,6 @@ function processSalesCSV(rows) {
       }
     });
 
-    // Ropp อยู่ที่โครงการเดิมเสมอ (ไม่รวม Ropp ข้ามโครงการ)
     projectsMap[projectKey].totalRopp += rowRoppSum;
     if (!projectsMap[projectKey].productDetails[p]) {
       projectsMap[projectKey].productDetails[p] = {
@@ -460,7 +454,6 @@ function processSalesCSV(rows) {
       projectsMap[projectKey].productsRopp[p] = (projectsMap[projectKey].productsRopp[p] || 0) + rowRoppSum;
     }
 
-    // Actual ถูกรวมเข้าโครงการหลัก (actualTargetKey)
     projectsMap[actualTargetKey].totalAct += rowActSum;
     if (!projectsMap[actualTargetKey].productDetails[p]) {
       projectsMap[actualTargetKey].productDetails[p] = {
@@ -507,7 +500,6 @@ function processSalesCSV(rows) {
     selectedForecastProducts = new Set(allForecastProductGroups);
   }
 
-  // ซิงค์กลุ่มสินค้าของส่วน Dealer (รวม MATERIALNAME ที่ไม่มี App/Prd Group)
   if (typeof syncDealerCompProductGroups === 'function') {
     syncDealerCompProductGroups();
   } else if (selectedDealerCompProducts.size === 0) {
@@ -632,7 +624,6 @@ function processPriceCSV(rows) {
   if (prodCol === -1) prodCol = 0;
   if (priceCol === -1) priceCol = header.length - 1;
 
-  // ล้างราคาเดิมออกทั้งหมด ใช้เฉพาะราคาจากไฟล์ CSV ที่อัปโหลดเท่านั้น
   unitPrices = {};
 
   for (let i = 1; i < rows.length; i++) {
@@ -645,7 +636,6 @@ function processPriceCSV(rows) {
   }
 }
 
-// Master Project Filter: All-in-One Link
 function populateMasterProjectSelect() {
   const masterSelect = document.getElementById('masterProjectSelect');
   const modalSiteSelect = document.getElementById('modalSiteProjectSelect');
@@ -692,10 +682,6 @@ function applyMasterProjectFilter() {
   renderProjectTable();
 }
 
-/**
- * คำนวณสรุป KPI Dashboard โดยคำนวณยอดขายจริงรวม (Total Act) จากไฟล์ Dealer CSV (matchedDealerList)
- * และหากยังไม่ได้อัปโหลดไฟล์ Dealer CSV จะ Fallback ไปแสดงยอด Actual จากไฟล์ Sales CSV พร้อมป้ายระบุแหล่งข้อมูล
- */
 function updateKpiSummary() {
   let filteredRopp = 0;
   let filteredAct = 0;
@@ -767,8 +753,10 @@ function updateKpiSummary() {
 }
 
 /**
- * กราฟ Portfolio Quadrant Bubble Chart (แกน X = โอกาส Ropp, แกน Y = % Realized, ขนาดฟอง = จำนวนสินค้า Cross-sell)
- * ช่วยผู้บริหารและหัวหน้าทีมขายมองเห็นโครงการที่ควรเร่งปิดการขาย (โอกาสสูงแต่ % Realized ต่ำ) ได้ทันที
+ * กราฟ Portfolio Quadrant Bubble Chart
+ * - แกน X = จำนวนกลุ่มสินค้าที่ซื้อจริง (Cross-sell Breadth)
+ * - แกน Y = อัตราความสำเร็จ (% Realized)
+ * - ขนาดฟอง (r) = แปรผันตามมูลค่าโอกาส (Ropp)
  */
 function renderPortfolioBubbleChart() {
   const canvas = document.getElementById('portfolioBubbleChart');
@@ -782,15 +770,16 @@ function renderPortfolioBubbleChart() {
     return (p.totalRopp > 0 || p.totalAct > 0);
   });
 
-  // เลือก Top 35 โครงการที่มีมูลค่ารวมสูงสุดเพื่อให้กราฟอ่านสะอาดตา
   const topPortfolio = [...filtered]
     .sort((a, b) => (b.totalRopp + b.totalAct) - (a.totalRopp + a.totalAct))
     .slice(0, 35);
 
   const unitSuffix = getUnitSuffix();
   const avgRopp = topPortfolio.length > 0
-    ? topPortfolio.reduce((s, p) => s + p.totalRopp, 0) / topPortfolio.length
+    ? topPortfolio.reduce((s, p) => s + (p.totalRopp || 0), 0) / topPortfolio.length
     : 0;
+  const maxRopp = topPortfolio.reduce((m, p) => Math.max(m, p.totalRopp || 0), 0);
+  const maxProdCount = topPortfolio.reduce((m, p) => Math.max(m, p.boughtProducts ? p.boughtProducts.length : 0), 0);
 
   const starPoints = [];
   const pushPoints = [];
@@ -798,16 +787,21 @@ function renderPortfolioBubbleChart() {
 
   topPortfolio.forEach(p => {
     const prodCount = p.boughtProducts ? p.boughtProducts.length : 0;
+    const roppVal = p.totalRopp || 0;
     const cappedRate = Math.min(150, Number((p.rate || 0).toFixed(1)));
+    const bubbleRadius = maxRopp > 0
+      ? Math.max(6, Math.min(26, 6 + Math.sqrt(roppVal / maxRopp) * 20))
+      : 8;
+
     const bubblePoint = {
-      x: p.totalRopp,
+      x: prodCount,
       y: cappedRate,
-      r: Math.max(6, Math.min(22, 6 + prodCount * 2.5)),
+      r: Number(bubbleRadius.toFixed(1)),
       meta: {
         key: p.id || p.name,
         name: p.name,
         id: p.id,
-        ropp: p.totalRopp,
+        ropp: roppVal,
         act: p.totalAct,
         gap: p.remainingGap,
         rate: p.rate,
@@ -817,7 +811,7 @@ function renderPortfolioBubbleChart() {
 
     if (p.rate >= 50) {
       starPoints.push(bubblePoint);
-    } else if (p.totalRopp >= avgRopp) {
+    } else if (roppVal >= avgRopp) {
       pushPoints.push(bubblePoint);
     } else {
       monitorPoints.push(bubblePoint);
@@ -839,7 +833,7 @@ function renderPortfolioBubbleChart() {
           borderWidth: 1.5
         },
         {
-          label: 'เป้าหมายเร่งปิดการขาย (โอกาสสูง • Realized < 50%)',
+          label: 'เป้าหมายเร่งปิดการขาย (โอกาส Ropp สูง • Realized < 50%)',
           data: pushPoints,
           backgroundColor: 'rgba(245, 158, 11, 0.78)',
           borderColor: '#d97706',
@@ -857,6 +851,7 @@ function renderPortfolioBubbleChart() {
     options: {
       responsive: true,
       maintainAspectRatio: false,
+      layout: { padding: { top: 14, right: 18, left: 6, bottom: 4 } },
       onClick: (evt, elements) => {
         if (elements && elements.length > 0) {
           const { datasetIndex, index } = elements[0];
@@ -881,10 +876,10 @@ function renderPortfolioBubbleChart() {
               const m = context.raw?.meta;
               if (!m) return '';
               return [
-                `โอกาส (Ropp): ${formatNumber(m.ropp)} ${unitSuffix}`,
+                `จำนวนกลุ่มสินค้าที่ซื้อ: ${m.prodCount} สินค้า`,
+                `ขนาดฟอง — โอกาส (Ropp): ${formatNumber(m.ropp)} ${unitSuffix}`,
                 `ยอดจริง (Act): ${formatNumber(m.act)} ${unitSuffix} (${m.rate.toFixed(1)}%)`,
-                `โอกาสคงเหลือ (Gap): ${formatNumber(m.gap)} ${unitSuffix}`,
-                `จำนวนกลุ่มสินค้าที่ซื้อ: ${m.prodCount} สินค้า (คลิกเพื่อดูรายละเอียด)`
+                `โอกาสคงเหลือ (Gap): ${formatNumber(m.gap)} ${unitSuffix} (คลิกเพื่อดูรายละเอียด)`
               ];
             }
           }
@@ -892,13 +887,20 @@ function renderPortfolioBubbleChart() {
       },
       scales: {
         x: {
-          title: { display: true, text: `มูลค่าโอกาส (Ropp - ${unitSuffix})`, font: { family: 'Prompt', size: 11, weight: 'bold' } },
-          ticks: { font: { family: 'Prompt', size: 10 }, callback: (v) => v.toLocaleString() },
+          min: 0,
+          suggestedMax: Math.max(4, maxProdCount + 1),
+          title: { display: true, text: 'จำนวนกลุ่มสินค้าที่ซื้อจริง (กลุ่มสินค้า)', font: { family: 'Prompt', size: 11, weight: 'bold' } },
+          ticks: {
+            stepSize: 1,
+            precision: 0,
+            font: { family: 'Prompt', size: 10 },
+            callback: (v) => `${v} กลุ่ม`
+          },
           grid: { color: '#f1f5f9' }
         },
         y: {
           min: 0,
-          suggestedMax: 100,
+          suggestedMax: 105,
           title: { display: true, text: 'อัตราความสำเร็จ (% Realized)', font: { family: 'Prompt', size: 11, weight: 'bold' } },
           ticks: { font: { family: 'Prompt', size: 10 }, callback: (v) => `${v}%` },
           grid: { color: '#f1f5f9' }
@@ -1065,7 +1067,6 @@ function renderInactiveTable() {
       : 'bg-amber-100 text-amber-700 border-amber-200';
     const badgeText = isCritical ? 'วิกฤต (3 ด.+)' : 'เฝ้าระวัง (2 ด.)';
 
-    // สร้าง Activity Dot Matrix (6 เดือนล่าสุด)
     const dotsArr = Array.isArray(item.recent6Months) ? item.recent6Months : [];
     const dotsHtml = dotsArr.length > 0
       ? `<div class="activity-dots-wrap" title="จังหวะการสั่งซื้อ 6 เดือนล่าสุด (เขียว=มีซื้อ, ชมพู=หยุดซื้อ)">${
@@ -1350,10 +1351,10 @@ function exportModalProductsToExcel() {
 // ==========================================
 // Multi-Select Month Filter สำหรับรายงาน Weekly Site Visit
 // ==========================================
-let selectedWeeklyFilterMonths = new Set(); // เก็บ key รูปแบบ 'YYYY-MM'
-let allWeeklyAvailableMonths = []; // [{ key: '2026-11', label: 'พ.ย. 2026', sortVal: 202611 }]
+let selectedWeeklyFilterMonths = new Set();
+let allWeeklyAvailableMonths = [];
 let weeklyMonthFilterInitialized = false;
-let allWeeklyModalVisitsPool = []; // เก็บรายการรายงานหน้างานทั้งหมดไว้กรองตามเดือนภายใน Modal
+let allWeeklyModalVisitsPool = [];
 
 function getVisitMonthInfo(visit) {
   const thaiMonthsShort = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
@@ -1361,7 +1362,6 @@ function getVisitMonthInfo(visit) {
 
   const rawDateStr = String(visit.visitDate || '').trim();
   if (rawDateStr && rawDateStr !== '-') {
-    // 1. รูปแบบ DD/MM/YYYY หรือ D/M/YY (เช่น 06/11/2026 หรือ 6/11/69)
     const dmyMatch = rawDateStr.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})/);
     if (dmyMatch) {
       const mNum = parseInt(dmyMatch[2], 10);
@@ -1377,7 +1377,6 @@ function getVisitMonthInfo(visit) {
       }
     }
 
-    // 2. รูปแบบ YYYY-MM-DD หรือ YYYY/MM/DD
     const ymdMatch = rawDateStr.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})/);
     if (ymdMatch) {
       let yNum = normalizeYear(parseInt(ymdMatch[1], 10), false);
@@ -1392,7 +1391,6 @@ function getVisitMonthInfo(visit) {
       }
     }
 
-    // 3. รูปแบบเดือนย่อไทย/อังกฤษ เช่น พ.ย. 2026, Nov 26
     const parsed = parseMonthYearDate(rawDateStr);
     if (parsed && !isNaN(parsed.year) && !isNaN(parsed.month)) {
       const mNum = parsed.month + 1;
@@ -1405,7 +1403,6 @@ function getVisitMonthInfo(visit) {
     }
   }
 
-  // 4. สำรองจากวันที่สร้างรายการ (createdAt)
   if (visit.createdAt) {
     const dt = new Date(visit.createdAt);
     if (!isNaN(dt.getTime())) {
@@ -1970,13 +1967,12 @@ function ensureMergeAndBackupModalsExist() {
 // ==========================================
 let weeklyExportCandidatesCache = [];
 let weeklyExportSelectedIds = new Set();
-let weeklyAiPreviewDraftRows = []; // [{ projectCol, lastWeekCol, nextWeekCol }]
-let weeklyStagingRows = []; // [{ sourceType, projectCol, lastWeekCol, nextWeekCol }]
+let weeklyAiPreviewDraftRows = [];
+let weeklyStagingRows = [];
 
 function buildWeeklyThreeColumnsData(visit) {
   const projectCol = `${visit.projectName || 'ไม่ระบุชื่อโครงการ'}${visit.projectId && visit.projectId !== '-' ? ` (${visit.projectId})` : ''}`;
 
-  // คอลัมน์ที่ 2: สรุปการทำงานอาทิตย์ที่ผ่านมา
   const lastWeekLines = [];
   if (visit.visitDate && String(visit.visitDate).trim() && String(visit.visitDate).trim() !== '-') {
     lastWeekLines.push(`วันที่เข้าตรวจ: ${String(visit.visitDate).trim()}`);
@@ -1995,7 +1991,6 @@ function buildWeeklyThreeColumnsData(visit) {
     lastWeekLines.push(imgCount > 0 ? `อัปเดตรูปถ่ายหน้างานจำนวน ${imgCount} รูป` : '-');
   }
 
-  // คอลัมน์ที่ 3: แผนงานที่จะต้องทำต่อในสัปดาห์ต่อไป
   const nextWeekLines = [];
   if (visit.materialForecast && String(visit.materialForecast).trim() && String(visit.materialForecast).trim() !== '-') {
     nextWeekLines.push(`แผนเรียกสินค้า: ${String(visit.materialForecast).trim()}`);
@@ -2169,11 +2164,6 @@ function renderWeeklyExportItemsList() {
   updateWeeklyExportSelectedCount();
 }
 
-/**
- * ให้ AI (gemini-3.5-flash-lite) สรุปรายการที่เลือกได้ 2 โหมด:
- * - mode === 'single': รวมทุกรายการที่เลือกเป็น 1 แถวเดียว
- * - mode === 'by_project': จัดกลุ่มและสรุปรวมแยกทีละโครงการ (ได้แถวละ 1 โครงการ)
- */
 async function summarizeSelectedWeeklyWithAI(mode = 'single') {
   const selectedItems = weeklyExportCandidatesCache.filter((v, idx) => {
     const idStr = String(v.id !== undefined ? v.id : idx);
@@ -2241,7 +2231,6 @@ ${combinedRawText}`;
 ${combinedRawText}`;
     }
 
-    // บังคับใช้โมเดล gemini-3.5-flash-lite เท่านั้น
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(activeKey)}`;
     const response = await fetch(endpoint, {
       method: 'POST',
@@ -2376,7 +2365,6 @@ function commitAiPreviewToStaging() {
   });
 
   hideWeeklyAiSummaryPreview();
-  // ล้างการติ๊กด้านบนเพื่อให้ผู้ใช้เลือกกลุ่มงานหรือโครงการถัดไปได้สะดวก
   weeklyExportSelectedIds.clear();
   renderWeeklyExportItemsList();
   renderWeeklyStagingTable();
@@ -2496,7 +2484,6 @@ function clearWeeklyStagingTable() {
 function executeWeeklyStagingExcelExport() {
   let rowsToExport = weeklyStagingRows;
 
-  // กรณียังไม่ได้กดเพิ่มลงตารางเตรียม Export แต่มีรายการที่ติ๊กเลือกไว้ด้านบน ให้ถามยืนยันส่งออกโดยตรงได้ทันที
   if (!rowsToExport || rowsToExport.length === 0) {
     const checkedItems = weeklyExportCandidatesCache.filter((v, idx) => {
       const idStr = String(v.id !== undefined ? v.id : idx);
@@ -2670,7 +2657,6 @@ async function syncSiteVisitsWithMergeRules() {
           });
         }
       } else if (visit.origProjectId !== undefined || visit.origProjectName !== undefined) {
-        // กรณียกเลิกการรวม ให้คืนค่ากลับไปยังโครงการเดิม
         const restoredId = visit.origProjectId || visit.projectId;
         const restoredName = visit.origProjectName || visit.projectName;
         const cleanVisit = { ...visit, projectId: restoredId, projectName: restoredName };
@@ -2707,7 +2693,6 @@ async function confirmMergeProjects() {
     return;
   }
 
-  // ตัดโครงการรองที่เลือกออกจากการเป็น Main ของกฎอื่น (ป้องกันการซ้อนทับ) และลบออกจากกลุ่มอื่น
   projectMergeRules = projectMergeRules
     .filter(r => r.mainKey !== mainKey && !selectedSourceKeys.includes(r.mainKey))
     .map(r => ({
@@ -2909,7 +2894,6 @@ async function openBackupJsonModal() {
       '0 กลุ่ม',
       hasMergeRules
     );
-    // API Key ไม่ติ๊กเป็นค่าเริ่มต้นเพื่อความปลอดภัย
     setCatState(
       'backupCatApiKey',
       'backupStatApiKey',
@@ -2948,7 +2932,6 @@ async function executeBackupJsonDownload() {
     const cachedFilesAll = await dbGetAll('cached_files');
     const siteVisitsAll = selectedCategories.includes('site_visits') ? await dbGetAll('site_visits') : [];
 
-    // คัดกรองเฉพาะ settings ตามหมวดที่เลือก
     const filteredSettings = settingsAll.filter(item => {
       if (!item || !item.key) return false;
       if (item.key === 'project_merge_rules') return selectedCategories.includes('merge_rules');
@@ -2956,7 +2939,6 @@ async function executeBackupJsonDownload() {
       return false;
     });
 
-    // คัดกรองเฉพาะ cached_files ตามหมวดที่เลือก
     const filteredCachedFiles = cachedFilesAll.filter(item => {
       if (!item || !item.fileType) return false;
       if (item.fileType === 'sales_data') return selectedCategories.includes('sales');
@@ -2965,16 +2947,13 @@ async function executeBackupJsonDownload() {
       return false;
     });
 
-    // แยกประกอบ JSON เป็นชิ้นส่วนย่อย (Chunks) เพื่อป้องกันข้อผิดพลาด Invalid string length เมื่อมีรูปภาพและไฟล์ขนาดใหญ่
     const chunks = [];
     chunks.push(
       `{"appName":"SalesAnalyticsDashboard","dbName":${JSON.stringify(DB_NAME)},"dbVersion":${JSON.stringify(DB_VERSION)},"exportedAt":${JSON.stringify(new Date().toISOString())},"selectedCategories":${JSON.stringify(selectedCategories)},"stores":{`
     );
 
-    // 1. Store: settings
     chunks.push(`"settings":${JSON.stringify(filteredSettings)},`);
 
-    // 2. Store: cached_files (แปลงทีละแถวข้อมูลเพื่อไม่ให้เกิด String ก้อนใหญ่)
     chunks.push('"cached_files":[');
     for (let i = 0; i < filteredCachedFiles.length; i++) {
       if (i > 0) chunks.push(',');
@@ -2995,7 +2974,6 @@ async function executeBackupJsonDownload() {
     }
     chunks.push('],');
 
-    // 3. Store: site_visits (แปลงทีละรายการและแยกรูปภาพ Base64 ทีละรูป)
     chunks.push('"site_visits":[');
     for (let i = 0; i < siteVisitsAll.length; i++) {
       if (i > 0) chunks.push(',');
@@ -3036,7 +3014,6 @@ async function executeBackupJsonDownload() {
 async function handleRestoreJsonFile(file) {
   if (!file) return;
   try {
-    // ใช้ Response(file).json() เพื่ออ่านไฟล์ Backup ขนาดใหญ่แบบ Stream โดยไม่ติดขีดจำกัดความยาว String
     let parsed;
     try {
       parsed = await new Response(file).json();
@@ -3106,7 +3083,6 @@ async function handleRestoreJsonFile(file) {
         else await dbDelete('settings', 'gemini_api_key');
       }
     } else {
-      // รองรับไฟล์ Backup แบบเต็มรูปแบบเดิม
       const ok = confirm(
         `ยืนยันการกู้คืนข้อมูลทั้งหมดจากไฟล์ Backup?\n` +
         `• วันที่สำรองข้อมูล: ${exportDateLabel}\n` +
@@ -3133,7 +3109,6 @@ async function handleRestoreJsonFile(file) {
       }
     }
 
-    // โหลด State ใหม่ทั้งหมดจาก IndexedDB
     const savedKey = await dbGet('settings', 'gemini_api_key');
     geminiApiKey = savedKey || '';
     if (typeof updateApiKeyStatusUI === 'function') {
@@ -3181,7 +3156,6 @@ async function handleRestoreJsonFile(file) {
   }
 }
 
-// ผูกฟังก์ชันเข้ากับ window และ Event Delegation ระดับ document เพื่อให้ปุ่มทำงานได้เสมอ
 window.toggleMobileHeaderTools = toggleMobileHeaderTools;
 window.updateDataReadinessStrip = updateDataReadinessStrip;
 window.updateActiveFilterStrip = updateActiveFilterStrip;
@@ -3245,7 +3219,6 @@ document.addEventListener('click', (e) => {
     return;
   }
 
-  // เปิด/ปิด Dropdown ตัวกรองเดือน Weekly ใน Section 1
   const sectionMonthBtn = e.target.closest('#weeklySectionMonthDropdownBtn');
   if (sectionMonthBtn) {
     e.preventDefault();
@@ -3253,7 +3226,6 @@ document.addEventListener('click', (e) => {
     return;
   }
 
-  // เปิด/ปิด Dropdown ตัวกรองเดือน Weekly ภายใน Modal Export
   const modalMonthBtn = e.target.closest('#weeklyModalMonthDropdownBtn');
   if (modalMonthBtn) {
     e.preventDefault();
@@ -3261,7 +3233,6 @@ document.addEventListener('click', (e) => {
     return;
   }
 
-  // ปิดเมนู Dropdown ตัวกรองเดือน Weekly เมื่อคลิกพื้นที่อื่น
   const sectionMonthMenu = document.getElementById('weeklySectionMonthDropdownMenu');
   if (sectionMonthMenu && !sectionMonthMenu.contains(e.target)) {
     sectionMonthMenu.classList.add('hidden');
@@ -3324,7 +3295,6 @@ async function initializeSalesEngineApp() {
     console.error('DB Initialization error:', err);
   }
 
-  // Master Project Select Listener (All-in-One Link)
   const masterProjectSelect = document.getElementById('masterProjectSelect');
   if (masterProjectSelect) {
     masterProjectSelect.addEventListener('change', (e) => {
@@ -3333,11 +3303,9 @@ async function initializeSalesEngineApp() {
     });
   }
 
-  // Master Period Range Listeners (เชื่อมโยงกับกราฟเปรียบเทียบ Ropp vs Actual)
   document.getElementById('masterStartMonthSelect')?.addEventListener('change', handleMasterMonthRangeChange);
   document.getElementById('masterEndMonthSelect')?.addEventListener('change', handleMasterMonthRangeChange);
 
-  // Restore JSON File Input Listener
   const restoreJsonFileInput = document.getElementById('restoreJsonFileInput');
   if (restoreJsonFileInput) {
     restoreJsonFileInput.addEventListener('change', (e) => {
@@ -3348,7 +3316,6 @@ async function initializeSalesEngineApp() {
     });
   }
 
-  // File Inputs Event Listeners
   const dropZone = document.getElementById('dropZone');
   const salesFileInput = document.getElementById('salesFileInput');
   const priceFileInput = document.getElementById('priceFileInput');
@@ -3419,7 +3386,6 @@ async function initializeSalesEngineApp() {
     });
   }
 
-  // Filter ย่อยสำหรับสลับหน่วยแสดงผลเฉพาะกราฟ Sales Forecast (บาท / หน่วยสินค้า)
   if (forecastUnitDisplayModeSelect) {
     forecastUnitDisplayModeSelect.value = forecastDisplayMode;
     forecastUnitDisplayModeSelect.addEventListener('change', (e) => {
@@ -3430,7 +3396,6 @@ async function initializeSalesEngineApp() {
     });
   }
 
-  // Filter ย่อยสำหรับสลับหน่วยแสดงผลเฉพาะตาราง Matrix คาดการณ์ยอดขาย (บาท / หน่วยสินค้า)
   if (matrixUnitDisplayModeSelect) {
     matrixUnitDisplayModeSelect.value = matrixDisplayMode;
     matrixUnitDisplayModeSelect.addEventListener('change', (e) => {
@@ -3439,7 +3404,6 @@ async function initializeSalesEngineApp() {
     });
   }
 
-  // Filter ย่อยสำหรับกรองเฉพาะสินค้าที่เคยเกิด Actual ในไฟล์ Dealer (และกดเพิ่มสินค้าเองได้)
   if (forecastOnlyDealerActualCheckbox) {
     forecastOnlyDealerActualCheckbox.checked = Boolean(forecastOnlyDealerActual);
     forecastOnlyDealerActualCheckbox.addEventListener('change', (e) => {
@@ -3450,11 +3414,9 @@ async function initializeSalesEngineApp() {
     });
   }
 
-  // Modals Buttons
   document.getElementById('openGeminiModalBtn')?.addEventListener('click', openGeminiKeyModal);
   document.getElementById('openSiteVisitModalBtn')?.addEventListener('click', openSiteVisitModal);
 
-  // Direct Site Visit Upload in Weekly Section
   const weeklyDirectInput = document.getElementById('weeklyDirectFileInput');
   const weeklyInlineZone = document.getElementById('weeklyInlineDropZone');
 
@@ -3481,7 +3443,6 @@ async function initializeSalesEngineApp() {
     });
   }
 
-  // Site Visit Drop Zone in Modal (AI Analysis)
   const siteDropZone = document.getElementById('siteVisitDropZone');
   const siteFileInput = document.getElementById('siteVisitFileInput');
   if (siteDropZone && siteFileInput) {
@@ -3504,29 +3465,24 @@ async function initializeSalesEngineApp() {
     });
   }
 
-  // Forecast & Matrix Inputs
   document.getElementById('forecastStartSelect')?.addEventListener('change', handleForecastProductRangeChange);
   document.getElementById('forecastEndSelect')?.addEventListener('change', handleForecastProductRangeChange);
   document.getElementById('forecastProjectSingleMonthSelect')?.addEventListener('change', updateForecastProjectChart);
   document.getElementById('matrixMonthSelect')?.addEventListener('change', updateForecastMatrix);
   document.getElementById('matrixSearchInput')?.addEventListener('input', renderForecastMatrixTable);
 
-  // Search Table Inputs (รวมแก้บั๊ก #crossSellSearchInput)
   document.getElementById('projectSearchInput')?.addEventListener('input', renderProjectTable);
   document.getElementById('crossSellSearchInput')?.addEventListener('input', renderCrossSellTable);
   document.getElementById('inactiveSearchInput')?.addEventListener('input', renderInactiveTable);
   document.getElementById('inactiveMonthFilter')?.addEventListener('change', renderInactiveTable);
 
-  // Dealer Inputs
   document.getElementById('dealerSearchInput')?.addEventListener('input', renderDealerTable);
   document.getElementById('dealerYearFilter')?.addEventListener('change', renderDealerTable);
   document.getElementById('dealerMonthFilter')?.addEventListener('change', renderDealerTable);
 
-  // Dealer Comparison Month Range Filters
   document.getElementById('dealerCompStartMonthSelect')?.addEventListener('change', handleDealerCompMonthRangeChange);
   document.getElementById('dealerCompEndMonthSelect')?.addEventListener('change', handleDealerCompMonthRangeChange);
 
-  // Toggle Dropdown Menus
   const dropdownPairs = [
     { btn: 'forecastProductDropdownBtn', menu: 'forecastProductDropdownMenu' },
     { btn: 'dealerCompProductDropdownBtn', menu: 'dealerCompProductDropdownMenu' }
@@ -3557,7 +3513,6 @@ async function initializeSalesEngineApp() {
     });
   });
 
-  // Modal Backdrop Click
   const modals = ['geminiKeyModal', 'siteVisitModal', 'crossSellModal', 'projectModal', 'imageLightboxModal', 'editSiteVisitModal', 'mergeProjectsModal', 'backupJsonModal', 'weeklySelectExportModal'];
   modals.forEach(mId => {
     const el = document.getElementById(mId);
