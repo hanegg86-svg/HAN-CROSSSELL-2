@@ -1532,14 +1532,25 @@ function buildStandaloneInteractiveHtmlDocument(payload) {
       const isStacked = cfg.chartType === 'bar_stacked';
       const isCombo = cfg.chartType === 'combo_monthly';
 
-      const scalesOpt = isCombo ? {
-        x: { grid: { display: false }, ticks: { font: { family: 'Prompt', size: 11 } } },
-        y: { type: 'linear', position: 'left', ticks: { font: { family: 'Prompt', size: 11 }, callback: v => v.toLocaleString() } },
-        y1: { type: 'linear', position: 'right', min: 0, suggestedMax: 100, grid: { drawOnChartArea: false }, ticks: { font: { family: 'Prompt', size: 11 }, color: '#d97706', callback: v => v + '%' } }
-      } : {
-        x: { stacked: isStacked, ticks: { font: { family: 'Prompt', size: 11 }, callback: isHorizontal ? (v => v.toLocaleString()) : undefined } },
-        y: { stacked: isStacked, ticks: { font: { family: 'Prompt', size: 11 }, callback: !isHorizontal ? (v => v.toLocaleString()) : undefined } }
-      };
+      // แยกการตั้งค่าแกนข้อความ (Category Axis) ออกจากแกนตัวเลข (Numeric Axis) เพื่อไม่ให้เขียนทับ Label เริ่มต้นของ Chart.js
+      let scalesOpt;
+      if (isCombo) {
+        scalesOpt = {
+          x: { grid: { display: false }, ticks: { font: { family: 'Prompt', size: 11 } } },
+          y: { type: 'linear', position: 'left', ticks: { font: { family: 'Prompt', size: 11 }, callback: v => Number(v).toLocaleString() } },
+          y1: { type: 'linear', position: 'right', min: 0, suggestedMax: 100, grid: { drawOnChartArea: false }, ticks: { font: { family: 'Prompt', size: 11 }, color: '#d97706', callback: v => v + '%' } }
+        };
+      } else if (isHorizontal) {
+        scalesOpt = {
+          x: { stacked: isStacked, ticks: { font: { family: 'Prompt', size: 11 }, callback: v => Number(v).toLocaleString() } },
+          y: { stacked: isStacked, ticks: { font: { family: 'Prompt', size: 11 } } }
+        };
+      } else {
+        scalesOpt = {
+          x: { stacked: isStacked, ticks: { font: { family: 'Prompt', size: 11 } } },
+          y: { stacked: isStacked, ticks: { font: { family: 'Prompt', size: 11 }, callback: v => Number(v).toLocaleString() } }
+        };
+      }
 
       chartInstances[chartId] = new Chart(canvas.getContext('2d'), {
         type: 'bar',
