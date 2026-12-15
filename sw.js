@@ -7,23 +7,24 @@
  * 3. แยก Pre-cache เฉพาะไฟล์ Local ในขั้นตอน install และแคชไฟล์ CDN แบบ Runtime ในขั้นตอน fetch อัตโนมัติ
  */
 
-const CACHE_NAME = 'sales-analytics-v33';
+const CACHE_NAME = 'sales-analytics-v34';
 
 // รายการไฟล์ Local ในโปรเจกต์ที่จะแคชไว้ล่วงหน้าตอนติดตั้ง (Pre-cache)
 const LOCAL_ASSETS = [
   './',
   './index.html',
-  './style.css?v=24',
+  './style.css?v=25',
   './manifest.json',
   './icon.png',
-  './db.js?v=24',
-  './state.js?v=24',
-  './dealer.js?v=24',
-  './forecast.js?v=24',
-  './site-visit.js?v=24',
-  './sales-engine.js?v=24',
-  './pptx-export.js?v=24',
-  './html-slide-export.js?v=24'
+  './db.js?v=25',
+  './state.js?v=25',
+  './dealer.js?v=25',
+  './forecast.js?v=25',
+  './site-visit.js?v=25',
+  './sales-engine.js?v=25',
+  './map.js?v=25',
+  './pptx-export.js?v=25',
+  './html-slide-export.js?v=25'
 ];
 
 self.addEventListener('install', (event) => {
@@ -60,6 +61,15 @@ self.addEventListener('fetch', (event) => {
   }
 
   if (event.request.method !== 'GET') {
+    return;
+  }
+
+  // ไม่แคชภาพแผนที่ (Map Tiles) จากภายนอก เพื่อไม่ให้พื้นที่ Cache เต็ม
+  if (
+    url.hostname.includes('basemaps.cartocdn.com') ||
+    url.hostname.includes('arcgisonline.com') ||
+    url.hostname.includes('tile.openstreetmap.org')
+  ) {
     return;
   }
 

@@ -12,6 +12,7 @@ let selectedMasterProject = 'all'; // ตัวกรองโครงการ
 let selectedMasterStartMonthIdx = null; // ดัชนีเดือนเริ่มต้นของตัวกรองช่วงเวลาหลัก (null = 0)
 let selectedMasterEndMonthIdx = null;   // ดัชนีเดือนสิ้นสุดของตัวกรองช่วงเวลาหลัก (null = เดือนสุดท้าย)
 let projectMergeRules = []; // กฎการรวมโครงการ: [{ mainKey, mainId, mainName, sources: [{ key, id, name }] }]
+let projectLocationsMap = {}; // พิกัดโครงการที่ปักหมุดไว้ในเครื่อง: { [projectKey]: { id, name, lat, lng, address, updatedAt } }
 
 // ตารางราคาต่อหน่วย (ไม่ฝังราคาในโค้ด ใช้เฉพาะข้อมูลจากไฟล์ราคาต่อหน่วยที่อัปโหลดเท่านั้น)
 let unitPrices = {};
@@ -91,6 +92,9 @@ let selectedSiteFiles = [];
  * ปรับขนาดกราฟ Chart.js ทุกตัวให้พอดีกรอบเมื่อสลับแท็บ (แก้ปัญหา let ไม่ผูกกับ window)
  */
 function resizeAllDashboardCharts() {
+  if (typeof resizeProjectMap === 'function') {
+    resizeProjectMap();
+  }
   const instances = [
     chartDealerCompMonthlyInstance,
     chartDealerCompProjectInstance,

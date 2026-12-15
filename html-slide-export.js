@@ -377,12 +377,14 @@ async function executeInteractiveHtmlSlideExport(mode = 'combined') {
     let visits = [...rawVisits];
 
     const chartsPayload = collectInteractiveChartsPayload();
+    const mapData = typeof buildProjectMapDataForExport === 'function' ? buildProjectMapDataForExport() : null;
     const matrixData = typeof computeForecastMatrixForPptx === 'function' ? computeForecastMatrixForPptx() : null;
     const kpiStats = typeof computeKpiStatsForSelectedProjects === 'function' ? computeKpiStatsForSelectedProjects() : null;
 
     const hasSalesData = Boolean(
       (kpiStats && (kpiStats.totalRopp > 0 || kpiStats.totalAct > 0 || kpiStats.filteredProjects.length > 0)) ||
       chartsPayload.length > 0 ||
+      mapData ||
       matrixData
     );
 
@@ -491,6 +493,7 @@ async function executeInteractiveHtmlSlideExport(mode = 'combined') {
       needsAnalyticsSlides,
       needsSiteSlides,
       kpiStats: needsAnalyticsSlides ? kpiStats : null,
+      mapData: needsAnalyticsSlides ? mapData : null,
       charts: needsAnalyticsSlides ? chartsPayload : [],
       matrixData: needsAnalyticsSlides ? matrixData : null,
       onePageSummary: enrichedOnePage,
@@ -547,6 +550,8 @@ function buildStandaloneInteractiveHtmlDocument(payload) {
   <title>${escapeHtml(payload.title)}</title>
   <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet">
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
   <style>
     :root {
       --navy-dark: #0b1120;
@@ -1021,6 +1026,65 @@ function buildStandaloneInteractiveHtmlDocument(payload) {
         page-break-after: always;
       }
     }
+
+    /* Interactive Map Slide Styles */
+    .map-slide-wrap {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .map-slide-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 11px;
+      color: var(--slate-600);
+    }
+    .map-legend-group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+    }
+    .map-legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-weight: 500;
+    }
+    .map-legend-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 999px;
+      display: inline-block;
+    }
+    .map-layer-btn {
+      background: #f1f5f9;
+      border: 1px solid #cbd5e1;
+      color: #0f172a;
+      padding: 4px 10px;
+      border-radius: 8px;
+      font-family: inherit;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .map-layer-btn:hover {
+      background: #e2e8f0;
+    }
+    .slide-leaflet-box {
+      flex: 1;
+      min-height: 320px;
+      width: 100%;
+      border-radius: 12px;
+      border: 1px solid #e2e8f0;
+      overflow: hidden;
+      background: #f1f5f9;
+    }
   </style>
 </head>
 <body>
@@ -1190,6 +1254,42 @@ function buildStandaloneInteractiveHtmlDocument(payload) {
             </div>
             <div class="slide-footer">
               <span>Interactive Sales Analytics Deck</span>
+              <span class="footer-page-num"></span>
+            </div>
+          </section>
+        \`);
+      }
+
+      // 2.5 Interactive Project Location Map Slide
+      if (deckData.needsAnalyticsSlides && deckData.mapData && Array.isArray(deckData.mapData.points) && deckData.mapData.points.length > 0) {
+        const md = deckData.mapData;
+        slidesHtml.push(\`
+          <section class="slide-card" data-slide-title="แผนที่ตำแหน่งโครงการ (Project Location Map)" data-map-slide="true">
+            <div class="slide-header">
+              <div class="header-left">
+                <span class="slide-badge" style="background:#0f766e;">PROJECT MAP</span>
+                <div class="slide-title-group">
+                  <div class="slide-title">แผนที่ตำแหน่งและสถานะโครงการ (\${esc(deckData.meta.projLabel)})</div>
+                  <div class="slide-subtitle">คลิกหมุดบนแผนที่เพื่อดูยอด Ropp / Actual / Gap และเปิดนำทาง Google Maps • ซูมและเลื่อนแผนที่ได้อิสระ</div>
+                </div>
+              </div>
+            </div>
+            <div class="slide-body">
+              \${md.insightText ? \`<div class="insight-bar" style="--accent:#0f766e;">🗺️ KEY INSIGHT: \${esc(md.insightText)}</div>\` : ''}
+              <div class="map-slide-wrap">
+                <div class="map-slide-toolbar">
+                  <div class="map-legend-group">
+                    <span class="map-legend-item"><span class="map-legend-dot" style="background:#059669;"></span> ผลงานดี (\${md.counts.star})</span>
+                    <span class="map-legend-item"><span class="map-legend-dot" style="background:#d97706;"></span> เร่งปิดการขาย (\${md.counts.push})</span>
+                    <span class="map-legend-item"><span class="map-legend-dot" style="background:#e11d48;"></span> เฝ้าระวัง (\${md.counts.risk})</span>
+                  </div>
+                  <button type="button" id="slideMapLayerBtn" class="map-layer-btn" onclick="toggleSlideMapLayer()">🛰️ สลับภาพดาวเทียม</button>
+                </div>
+                <div id="interactiveSlideMap" class="slide-leaflet-box"></div>
+              </div>
+            </div>
+            <div class="slide-footer">
+              <span>PROJECT LOCATION MAP • Interactive Leaflet Map</span>
               <span class="footer-page-num"></span>
             </div>
           </section>
@@ -1446,6 +1546,9 @@ function buildStandaloneInteractiveHtmlDocument(payload) {
           if (chartId) {
             requestAnimationFrame(() => initOrResizeSlideChart(chartId));
           }
+          if (card.getAttribute('data-map-slide') === 'true') {
+            requestAnimationFrame(() => initOrResizeSlideMap());
+          }
         } else {
           card.classList.remove('active');
         }
@@ -1462,6 +1565,77 @@ function buildStandaloneInteractiveHtmlDocument(payload) {
 
     function nextSlide() { goToSlide(currentSlideIdx + 1); }
     function prevSlide() { goToSlide(currentSlideIdx - 1); }
+
+    let slideLeafletMap = null;
+    let slideMapTileLayer = null;
+    let slideMapLayerMode = 'street';
+
+    function toggleSlideMapLayer() {
+      if (!slideLeafletMap || typeof L === 'undefined') return;
+      slideMapLayerMode = slideMapLayerMode === 'street' ? 'satellite' : 'street';
+      if (slideMapTileLayer) slideLeafletMap.removeLayer(slideMapTileLayer);
+      const url = slideMapLayerMode === 'satellite'
+        ? 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'
+        : 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png';
+      slideMapTileLayer = L.tileLayer(url, { maxZoom: 19 }).addTo(slideLeafletMap);
+      const btn = document.getElementById('slideMapLayerBtn');
+      if (btn) btn.textContent = slideMapLayerMode === 'satellite' ? '🗺️ สลับแผนที่ถนน' : '🛰️ สลับภาพดาวเทียม';
+    }
+
+    function initOrResizeSlideMap() {
+      if (typeof L === 'undefined' || !deckData.mapData) return;
+      const el = document.getElementById('interactiveSlideMap');
+      if (!el) return;
+      if (slideLeafletMap) {
+        setTimeout(() => slideLeafletMap.invalidateSize(), 60);
+        return;
+      }
+      slideLeafletMap = L.map(el, { zoomControl: true }).setView([13.7563, 100.5018], 6);
+      slideMapTileLayer = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+        maxZoom: 19,
+        attribution: '&copy; OpenStreetMap &copy; CARTO'
+      }).addTo(slideLeafletMap);
+
+      const pts = deckData.mapData.points || [];
+      const unit = esc(deckData.mapData.unitSuffix || deckData.unitText || '');
+      const bounds = [];
+      pts.forEach(p => {
+        bounds.push([p.lat, p.lng]);
+        const marker = L.circleMarker([p.lat, p.lng], {
+          radius: Math.max(8, Math.min(20, p.radiusPx || 11)),
+          fillColor: p.color || '#0f766e',
+          color: '#ffffff',
+          weight: 2.5,
+          fillOpacity: 0.92
+        }).addTo(slideLeafletMap);
+
+        const gmapsUrl = \`https://www.google.com/maps/search/?api=1&query=\${p.lat},\${p.lng}\`;
+        const popupHtml = \`
+          <div style="font-family:Prompt,sans-serif; min-width:210px; font-size:12px;">
+            <div style="font-weight:700; color:#0f172a; margin-bottom:2px;">\${esc(p.name)}</div>
+            <div style="font-size:10px; color:#64748b; margin-bottom:6px;">รหัส: \${esc(p.id)} • <span style="color:\${esc(p.color)}; font-weight:700;">\${esc(p.statusLabel)}</span></div>
+            \${p.address ? \`<div style="font-size:10px; color:#475569; margin-bottom:6px;">📍 \${esc(p.address)}</div>\` : ''}
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:4px; background:#f8fafc; padding:6px; border-radius:8px; margin-bottom:8px; font-size:11px;">
+              <div><span style="color:#64748b;">Ropp:</span> <strong>\${fmtNum(p.ropp)}</strong></div>
+              <div><span style="color:#64748b;">Actual:</span> <strong style="color:#059669;">\${fmtNum(p.act)}</strong></div>
+              <div><span style="color:#64748b;">Gap:</span> <strong style="color:#d97706;">\${fmtNum(p.gap)}</strong></div>
+              <div><span style="color:#64748b;">Realized:</span> <strong style="color:#4338ca;">\${Number(p.rate || 0).toFixed(1)}%</strong></div>
+            </div>
+            <div style="font-size:10px; color:#94a3b8; margin-bottom:6px;">หน่วย: \${unit}</div>
+            <a href="\${gmapsUrl}" target="_blank" rel="noopener noreferrer" style="display:inline-block; background:#0f766e; color:#fff; text-decoration:none; padding:4px 10px; border-radius:6px; font-size:11px; font-weight:600;">🧭 นำทาง Google Maps</a>
+          </div>
+        \`;
+        marker.bindPopup(popupHtml);
+        marker.bindTooltip(esc(p.name), { direction: 'top', offset: [0, -8] });
+      });
+
+      if (bounds.length === 1) {
+        slideLeafletMap.setView(bounds[0], 13);
+      } else if (bounds.length > 1) {
+        slideLeafletMap.fitBounds(bounds, { padding: [40, 40], maxZoom: 13 });
+      }
+      setTimeout(() => slideLeafletMap.invalidateSize(), 100);
+    }
 
     function initOrResizeSlideChart(chartId) {
       if (typeof Chart === 'undefined') return;

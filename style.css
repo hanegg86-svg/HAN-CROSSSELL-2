@@ -317,3 +317,91 @@ body.table-fullscreen-lock {
   z-index: 45;
   box-shadow: 0 10px 25px -5px rgba(2, 132, 199, 0.45);
 }
+
+
+/* ==========================================
+ * Interactive Project Location Map (v34)
+ * ========================================== */
+.map-div-icon-wrapper {
+  background: transparent !important;
+  border: none !important;
+}
+
+.map-custom-pin {
+  position: relative;
+  border-radius: 9999px;
+  border: 2.5px solid #ffffff;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.28);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+  cursor: pointer;
+}
+
+.map-custom-pin:hover {
+  transform: scale(1.16);
+  box-shadow: 0 8px 18px rgba(15, 23, 42, 0.36);
+}
+
+.map-pin-inner-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.92);
+}
+
+.map-pin-selected {
+  transform: scale(1.22);
+  border-width: 3px;
+  box-shadow: 0 0 0 5px rgba(79, 70, 229, 0.3), 0 8px 20px rgba(15, 23, 42, 0.38);
+}
+
+@keyframes mapRiskPulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(225, 29, 72, 0.55), 0 4px 12px rgba(15, 23, 42, 0.28);
+  }
+  70% {
+    box-shadow: 0 0 0 11px rgba(225, 29, 72, 0), 0 4px 12px rgba(15, 23, 42, 0.28);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(225, 29, 72, 0), 0 4px 12px rgba(15, 23, 42, 0.28);
+  }
+}
+
+.map-pin-risk-pulse {
+  animation: mapRiskPulse 2s infinite;
+}
+
+.map-pin-picker-cursor,
+.map-pin-picker-cursor .leaflet-grab {
+  cursor: crosshair !important;
+}
+
+/* ป้องกัน Leaflet z-index ทับ Header Sticky และ Modal */
+#projectMapContainer .leaflet-pane {
+  z-index: 10 !important;
+}
+#projectMapContainer .leaflet-top,
+#projectMapContainer .leaflet-bottom {
+  z-index: 15 !important;
+}
+#projectMapContainer .leaflet-popup-pane {
+  z-index: 20 !important;
+}
+#projectMapContainer .leaflet-popup-content-wrapper {
+  border-radius: 14px;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.18);
+  border: 1px solid #e2e8f0;
+  font-family: 'Prompt', sans-serif;
+}
+#projectMapContainer .leaflet-popup-content {
+  margin: 12px 14px;
+}
+
+/* Fullscreen mode สำหรับการ์ดแผนที่ */
+.table-fullscreen-card #projectMapContainer {
+  flex: 1 1 auto !important;
+  height: 100% !important;
+  min-height: 0 !important;
+}

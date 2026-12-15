@@ -1,0 +1,1149 @@
+/**
+ * Interactive Project Location Map Module (map.js)
+ * แสดงแผนที่ตำแหน่งโครงการ (Leaflet.js) ในแท็บ Overview พร้อมเชื่อมโยง 2 ทางกับ Master Project Filter
+ * คุณสมบัติ:
+ * 1. กดที่หมุดโครงการ -> เลือกโครงการนั้นเข้า Master Filter ทันที พร้อม Popup Mini-KPI และปุ่มลัด
+ * 2. เลือกโครงการจาก Dropdown ด้านบน -> แผนที่ซูม (flyTo) ตามอัตโนมัติ
+ * 3. ระบบปักหมุดสำหรับไฟล์ CSV ที่ไม่มีพิกัด: วางลิงก์ Google Maps / พิมพ์ lat,lng / จิ้มบนแผนที่ (Click-to-Pin) / ดึง GPS ปัจจุบัน
+ * 4. จัดเก็บพิกัดใน IndexedDB (settings -> 'project_locations') และเชื่อมกับ Backup/Restore JSON
+ * 5. รองรับ Export แผนที่ลงทั้ง Interactive HTML Slides (Leaflet จริง) และ PowerPoint (.pptx ผ่าน Off-screen Canvas Tile Compositor พร้อม Offline Fallback)
+ */
+
+let projectMapInstance = null;
+let projectMapMarkersLayer = null;
+let projectMapTileLayers = {};
+let currentProjectMapTileKey = 'street';
+let projectMapStatusFilter = 'all'; // 'all' | 'star' | 'push' | 'risk'
+let projectMapPinPickerMode = false;
+let projectMapPinPickerTargetKey = '';
+let projectMapRenderedMarkersByKey = {};
+let lastMapAutoFocusedKey = null;
+
+// ==========================================
+// 1. Helpers: Lookup & Coordinate Parsing
+// ==========================================
+
+function getProjectLocation(projId, projName, projKey = '') {
+  if (!projectLocationsMap || typeof projectLocationsMap !== 'object') return null;
+
+  const cleanKey = String(projKey || '').trim();
+  const cleanId = String(projId || '').trim();
+  const cleanName = String(projName || '').trim();
+
+  if (cleanKey && projectLocationsMap[cleanKey]) return projectLocationsMap[cleanKey];
+  if (cleanId && cleanId !== '-' && projectLocationsMap[cleanId]) return projectLocationsMap[cleanId];
+  if (cleanName && projectLocationsMap[cleanName]) return projectLocationsMap[cleanName];
+
+  const lowerName = cleanName.toLowerCase();
+  for (const [k, loc] of Object.entries(projectLocationsMap)) {
+    if (!loc) continue;
+    if (cleanId && cleanId !== '-' && loc.projectId && loc.projectId === cleanId) return loc;
+    if (lowerName && (k.toLowerCase() === lowerName || (loc.projectName && loc.projectName.toLowerCase() === lowerName))) {
+      return loc;
+    }
+  }
+  return null;
+}
+
+function getAllKnownProjectsForMap() {
+  const map = new Map();
+
+  if (Array.isArray(projectList)) {
+    projectList.forEach(p => {
+      if (!p) return;
+      const key = String(p.key || p.id || p.name || '').trim();
+      if (!key) return;
+      map.set(key, {
+        key,
+        id: String(p.id || '').trim(),
+        name: String(p.name || p.id || 'ไม่ระบุชื่อโครงการ').trim(),
+        totalRopp: p.totalRopp || 0,
+        totalAct: p.totalAct || 0,
+        remainingGap: p.remainingGap !== undefined ? p.remainingGap : Math.max(0, (p.totalRopp || 0) - (p.totalAct || 0)),
+        rate: p.rate || 0,
+        boughtProducts: Array.isArray(p.boughtProducts) ? p.boughtProducts : []
+      });
+    });
+  }
+
+  if (Array.isArray(allProjectListGlobal)) {
+    allProjectListGlobal.forEach(p => {
+      if (!p) return;
+      const key = String(p.key || p.id || p.name || '').trim();
+      if (!key || map.has(key)) return;
+      map.set(key, {
+        key,
+        id: String(p.id || '').trim(),
+        name: String(p.name || p.id || 'ไม่ระบุชื่อโครงการ').trim(),
+        totalRopp: 0,
+        totalAct: 0,
+        remainingGap: 0,
+        rate: 0,
+        boughtProducts: []
+      });
+    });
+  }
+
+  return Array.from(map.values());
+}
+
+/**
+ * แกะค่าพิกัด Latitude, Longitude จากข้อความหรือ URL ของ Google Maps
+ */
+function parseCoordinatesFromInput(rawInput) {
+  const text = String(rawInput || '').trim();
+  if (!text) return null;
+
+  const isValidCoord = (lat, lng) =>
+    !isNaN(lat) && !isNaN(lng) && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180;
+
+  // 1. รูปแบบ !3dLAT!4dLNG (พิกัดหมุดจริงในลิงก์ Google Maps Place)
+  const bangMatch = text.match(/!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/);
+  if (bangMatch) {
+    const lat = parseFloat(bangMatch[1]);
+    const lng = parseFloat(bangMatch[2]);
+    if (isValidCoord(lat, lng)) return { lat, lng };
+  }
+
+  // 2. รูปแบบ ?q=LAT,LNG หรือ &query=LAT,LNG หรือ &ll=LAT,LNG หรือ destination=LAT,LNG
+  const queryMatch = text.match(/[?&](?:q|query|ll|destination|center)=(-?\d+(?:\.\d+)?)[,\s+]+(-?\d+(?:\.\d+)?)/i);
+  if (queryMatch) {
+    const lat = parseFloat(queryMatch[1]);
+    const lng = parseFloat(queryMatch[2]);
+    if (isValidCoord(lat, lng)) return { lat, lng };
+  }
+
+  // 3. รูปแบบ @LAT,LNG (จุดศูนย์กลางหน้าจอในลิงก์ Google Maps)
+  const atMatch = text.match(/@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/);
+  if (atMatch) {
+    const lat = parseFloat(atMatch[1]);
+    const lng = parseFloat(atMatch[2]);
+    if (isValidCoord(lat, lng)) return { lat, lng };
+  }
+
+  // 4. รูปแบบพิกัดตรงๆ เช่น "13.7563, 100.5018" หรือ "13.7563 100.5018"
+  const plainMatch = text.match(/(-?\d{1,2}\.\d+)[,\s]+(-?\d{1,3}\.\d+)/);
+  if (plainMatch) {
+    const lat = parseFloat(plainMatch[1]);
+    const lng = parseFloat(plainMatch[2]);
+    if (isValidCoord(lat, lng)) return { lat, lng };
+  }
+
+  return null;
+}
+
+function getLatestSiteVisitRiskForProject(projId, projName) {
+  if (!Array.isArray(siteVisitLogsGlobal) || siteVisitLogsGlobal.length === 0) return 'Low';
+  const cleanId = String(projId || '').trim();
+  const cleanName = String(projName || '').trim().toLowerCase();
+
+  const matched = siteVisitLogsGlobal.filter(v => {
+    const vId = String(v.projectId || '').trim();
+    const vName = String(v.projectName || '').trim().toLowerCase();
+    return (cleanId && cleanId !== '-' && vId === cleanId) || (cleanName && vName === cleanName);
+  });
+
+  if (matched.length === 0) return 'Low';
+  matched.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+  if (matched.some(v => v.riskLevel === 'High')) return 'High';
+  if (matched.some(v => v.riskLevel === 'Medium')) return 'Medium';
+  return matched[0].riskLevel || 'Low';
+}
+
+function classifyProjectMapStatus(proj, avgRopp, miniKpi) {
+  const ropp = miniKpi ? miniKpi.ropp : (proj.totalRopp || 0);
+  const rate = miniKpi ? miniKpi.rate : (proj.rate || 0);
+  const inactiveCount = miniKpi ? (miniKpi.inactiveCount || 0) : 0;
+  const siteRisk = getLatestSiteVisitRiskForProject(proj.id, proj.name);
+
+  if (inactiveCount > 0 || siteRisk === 'High') {
+    return {
+      code: 'risk',
+      label: 'เฝ้าระวัง / ความเสี่ยงสูง',
+      color: '#e11d48',
+      bgSoft: '#fff1f2',
+      textColor: '#be123c'
+    };
+  }
+  if (rate >= 50) {
+    return {
+      code: 'star',
+      label: 'ผลงานดี (Realized ≥ 50%)',
+      color: '#059669',
+      bgSoft: '#ecfdf5',
+      textColor: '#047857'
+    };
+  }
+  if (ropp >= avgRopp && ropp > 0) {
+    return {
+      code: 'push',
+      label: 'เป้าหมายเร่งปิดการขาย',
+      color: '#d97706',
+      bgSoft: '#fffbeb',
+      textColor: '#b45309'
+    };
+  }
+  return {
+    code: 'monitor',
+    label: 'ติดตามทั่วไป',
+    color: '#4f46e5',
+    bgSoft: '#eef2ff',
+    textColor: '#3730a3'
+  };
+}
+
+// ==========================================
+// 2. Leaflet Map Initialization & Rendering
+// ==========================================
+
+function initProjectMapIfNeeded() {
+  const container = document.getElementById('projectMapContainer');
+  if (!container || typeof L === 'undefined') return false;
+
+  if (projectMapInstance) return true;
+
+  projectMapInstance = L.map(container, {
+    center: [13.7563, 100.5018],
+    zoom: 6,
+    zoomControl: true,
+    scrollWheelZoom: true
+  });
+
+  projectMapTileLayers.street = L.tileLayer(
+    'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
+    {
+      attribution: '&copy; OpenStreetMap &copy; CARTO',
+      subdomains: 'abcd',
+      maxZoom: 19
+    }
+  );
+
+  projectMapTileLayers.satellite = L.tileLayer(
+    'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+    {
+      attribution: 'Tiles &copy; Esri',
+      maxZoom: 19
+    }
+  );
+
+  projectMapTileLayers[currentProjectMapTileKey].addTo(projectMapInstance);
+  projectMapMarkersLayer = L.layerGroup().addTo(projectMapInstance);
+
+  // รองรับโหมด Click-to-Pin บนแผนที่
+  projectMapInstance.on('click', (e) => {
+    if (!projectMapPinPickerMode) return;
+    const lat = Number(e.latlng.lat.toFixed(6));
+    const lng = Number(e.latlng.lng.toFixed(6));
+    exitMapPinPickerMode();
+    openProjectLocationModal(projectMapPinPickerTargetKey, { lat, lng });
+  });
+
+  return true;
+}
+
+function toggleProjectMapLayer() {
+  if (!projectMapInstance) return;
+  const nextKey = currentProjectMapTileKey === 'street' ? 'satellite' : 'street';
+  if (projectMapTileLayers[currentProjectMapTileKey]) {
+    projectMapInstance.removeLayer(projectMapTileLayers[currentProjectMapTileKey]);
+  }
+  currentProjectMapTileKey = nextKey;
+  projectMapTileLayers[currentProjectMapTileKey].addTo(projectMapInstance);
+
+  const btn = document.getElementById('toggleMapLayerBtn');
+  if (btn) {
+    btn.innerHTML = currentProjectMapTileKey === 'satellite'
+      ? '<span>🗺️</span> <span>แผนที่ถนน</span>'
+      : '<span>🛰️</span> <span>ดาวเทียม</span>';
+  }
+}
+
+function setProjectMapStatusFilter(statusCode) {
+  projectMapStatusFilter = statusCode || 'all';
+  document.querySelectorAll('.map-status-filter-btn').forEach(btn => {
+    const isActive = btn.getAttribute('data-map-status') === projectMapStatusFilter;
+    btn.classList.toggle('bg-indigo-600', isActive);
+    btn.classList.toggle('text-white', isActive);
+    btn.classList.toggle('bg-slate-100', !isActive);
+    btn.classList.toggle('text-slate-600', !isActive);
+  });
+  renderProjectMap();
+}
+
+function selectProjectFromMap(projectKey) {
+  if (!projectKey) return;
+  const masterSelect = document.getElementById('masterProjectSelect');
+
+  if (selectedMasterProject === projectKey) {
+    // หากคลิกซ้ำโครงการที่เลือกอยู่แล้ว ให้เปิด Popup ไว้ตามเดิม
+    const marker = projectMapRenderedMarkersByKey[projectKey];
+    if (marker) marker.openPopup();
+    return;
+  }
+
+  selectedMasterProject = projectKey;
+  if (masterSelect) {
+    const hasOpt = Array.from(masterSelect.options).some(opt => opt.value === projectKey);
+    if (hasOpt) masterSelect.value = projectKey;
+  }
+
+  if (typeof applyMasterProjectFilter === 'function') {
+    applyMasterProjectFilter();
+  }
+}
+
+function resetMapToAllProjects() {
+  if (selectedMasterProject !== 'all') {
+    selectedMasterProject = 'all';
+    const masterSelect = document.getElementById('masterProjectSelect');
+    if (masterSelect) masterSelect.value = 'all';
+    if (typeof applyMasterProjectFilter === 'function') {
+      applyMasterProjectFilter();
+    }
+  } else {
+    lastMapAutoFocusedKey = null;
+    fitMapToAllMarkers();
+  }
+}
+
+function fitMapToAllMarkers() {
+  if (!projectMapInstance) return;
+  const markers = Object.values(projectMapRenderedMarkersByKey);
+  if (markers.length === 0) {
+    projectMapInstance.setView([13.7563, 100.5018], 6);
+    return;
+  }
+  const latLngs = markers.map(m => m.getLatLng());
+  if (latLngs.length === 1) {
+    projectMapInstance.setView(latLngs[0], 13);
+  } else {
+    projectMapInstance.fitBounds(L.latLngBounds(latLngs), { padding: [36, 36], maxZoom: 14 });
+  }
+}
+
+function resizeProjectMap() {
+  if (projectMapInstance) {
+    setTimeout(() => {
+      try {
+        projectMapInstance.invalidateSize();
+      } catch (_) {}
+    }, 80);
+  }
+}
+
+function renderProjectMap() {
+  const ready = initProjectMapIfNeeded();
+  if (!ready) return;
+
+  const allProjects = getAllKnownProjectsForMap();
+  const unitSuffix = getUnitSuffix();
+  const searchTerm = (document.getElementById('mapProjectSearchInput')?.value || '').toLowerCase().trim();
+
+  const avgRopp = allProjects.length > 0
+    ? allProjects.reduce((sum, p) => sum + (p.totalRopp || 0), 0) / allProjects.length
+    : 0;
+  const maxRopp = allProjects.reduce((m, p) => Math.max(m, p.totalRopp || 0), 0);
+
+  let totalPinnedCount = 0;
+  const enrichedPinned = [];
+
+  allProjects.forEach(p => {
+    const loc = getProjectLocation(p.id, p.name, p.key);
+    if (!loc || typeof loc.lat !== 'number' || typeof loc.lng !== 'number') return;
+    totalPinnedCount++;
+
+    const miniKpi = typeof getProjectSalesMiniKpi === 'function'
+      ? getProjectSalesMiniKpi(p.id, p.name)
+      : { ropp: p.totalRopp, act: p.totalAct, gap: p.remainingGap, rate: p.rate, inactiveCount: 0, unitSuffix, sourceLabel: 'Sales' };
+
+    const status = classifyProjectMapStatus(p, avgRopp, miniKpi);
+
+    const matchStatus = projectMapStatusFilter === 'all' || status.code === projectMapStatusFilter;
+    const matchSearch = !searchTerm ||
+      p.name.toLowerCase().includes(searchTerm) ||
+      p.id.toLowerCase().includes(searchTerm) ||
+      (loc.address || '').toLowerCase().includes(searchTerm);
+
+    const isSelectedMaster = selectedMasterProject !== 'all' &&
+      (p.key === selectedMasterProject || p.id === selectedMasterProject || p.name === selectedMasterProject);
+
+    if (matchStatus && matchSearch) {
+      enrichedPinned.push({ p, loc, miniKpi, status, isSelectedMaster });
+    } else if (isSelectedMaster) {
+      // แสดงโครงการที่เลือกไว้เสมอแม้ไม่ได้ตรงตัวกรองย่อย
+      enrichedPinned.push({ p, loc, miniKpi, status, isSelectedMaster });
+    }
+  });
+
+  // อัปเดตป้ายจำนวนโครงการที่ปักหมุดแล้ว
+  const pinnedBadge = document.getElementById('mapPinnedCountBadge');
+  if (pinnedBadge) {
+    pinnedBadge.textContent = `ปักหมุดแล้ว ${totalPinnedCount} / ${allProjects.length} โครงการ`;
+  }
+
+  // แจ้งเตือนเมื่อเลือกโครงการจาก Dropdown แต่ยังไม่มีพิกัด
+  const unpinnedNotice = document.getElementById('mapSelectedUnpinnedNotice');
+  if (unpinnedNotice) {
+    if (selectedMasterProject !== 'all') {
+      const selProj = allProjects.find(
+        p => p.key === selectedMasterProject || p.id === selectedMasterProject || p.name === selectedMasterProject
+      );
+      const selLoc = selProj ? getProjectLocation(selProj.id, selProj.name, selProj.key) : null;
+      if (selProj && !selLoc) {
+        unpinnedNotice.classList.remove('hidden');
+        const nameEl = document.getElementById('mapUnpinnedProjName');
+        if (nameEl) nameEl.textContent = `${selProj.name}${selProj.id ? ` (${selProj.id})` : ''}`;
+      } else {
+        unpinnedNotice.classList.add('hidden');
+      }
+    } else {
+      unpinnedNotice.classList.add('hidden');
+    }
+  }
+
+  // แสดง/ซ่อน Empty Hint Overlay เมื่อยังไม่มีพิกัดเลย
+  const emptyOverlay = document.getElementById('mapEmptyOverlay');
+  if (emptyOverlay) {
+    if (totalPinnedCount === 0 && !projectMapPinPickerMode) {
+      emptyOverlay.classList.remove('hidden');
+    } else {
+      emptyOverlay.classList.add('hidden');
+    }
+  }
+
+  // วาดหมุดใหม่ทั้งหมด
+  projectMapMarkersLayer.clearLayers();
+  projectMapRenderedMarkersByKey = {};
+
+  let selectedMarkerRef = null;
+
+  enrichedPinned.forEach(({ p, loc, miniKpi, status, isSelectedMaster }) => {
+    const roppVal = miniKpi.ropp || 0;
+    const baseSize = maxRopp > 0
+      ? Math.round(16 + Math.sqrt(Math.max(0, roppVal) / maxRopp) * 18)
+      : 20;
+    const markerSize = isSelectedMaster ? Math.max(baseSize + 6, 26) : baseSize;
+
+    const pulseClass = status.code === 'risk' ? 'map-pin-risk-pulse' : '';
+    const selectedClass = isSelectedMaster ? 'map-pin-selected' : '';
+
+    const iconHtml = `
+      <div class="map-custom-pin ${pulseClass} ${selectedClass}"
+           style="width:${markerSize}px;height:${markerSize}px;background:${status.color};"
+           title="${escapeHtml(p.name)}">
+        <span class="map-pin-inner-dot"></span>
+      </div>
+    `;
+
+    const customIcon = L.divIcon({
+      className: 'map-div-icon-wrapper',
+      html: iconHtml,
+      iconSize: [markerSize, markerSize],
+      iconAnchor: [markerSize / 2, markerSize / 2],
+      popupAnchor: [0, -(markerSize / 2 + 4)]
+    });
+
+    const jsKey = escapeJsString(p.key);
+    const navUrl = `https://www.google.com/maps/dir/?api=1&destination=${loc.lat},${loc.lng}`;
+    const addressLine = loc.address
+      ? `<div class="text-[10px] text-slate-400 mt-0.5 truncate" title="${escapeHtml(loc.address)}">📍 ${escapeHtml(loc.address)}</div>`
+      : '';
+
+    const popupHtml = `
+      <div class="font-['Prompt'] text-xs min-w-[230px] max-w-[265px] space-y-2">
+        <div class="border-b border-slate-100 pb-1.5">
+          <div class="flex items-start justify-between gap-1.5">
+            <div class="font-bold text-slate-900 leading-snug">${escapeHtml(p.name)}</div>
+            <span class="shrink-0 text-[9px] font-bold px-1.5 py-0.5 rounded-full" style="background:${status.bgSoft};color:${status.textColor};">
+              ${escapeHtml(status.code === 'risk' ? 'เสี่ยง' : status.code === 'star' ? 'ผลงานดี' : status.code === 'push' ? 'เร่งปิด' : 'ทั่วไป')}
+            </span>
+          </div>
+          <div class="text-[10px] font-mono text-slate-400">${escapeHtml(p.id || '-')}</div>
+          ${addressLine}
+        </div>
+
+        <div class="grid grid-cols-2 gap-1.5 text-[11px] bg-slate-50 p-2 rounded-lg border border-slate-100">
+          <div>
+            <div class="text-[9.5px] text-slate-400">โอกาส (Ropp)</div>
+            <div class="font-bold text-blue-600 tabular-nums">${formatNumber(miniKpi.ropp)}</div>
+          </div>
+          <div>
+            <div class="text-[9.5px] text-slate-400">ยอดจริง (${escapeHtml(miniKpi.sourceLabel)})</div>
+            <div class="font-bold text-emerald-600 tabular-nums">${formatNumber(miniKpi.act)}</div>
+          </div>
+          <div>
+            <div class="text-[9.5px] text-slate-400">โอกาสคงเหลือ</div>
+            <div class="font-bold text-amber-600 tabular-nums">${formatNumber(miniKpi.gap)}</div>
+          </div>
+          <div>
+            <div class="text-[9.5px] text-slate-400">% Realized</div>
+            <div class="font-bold text-indigo-600 tabular-nums">${Number(miniKpi.rate || 0).toFixed(1)}% <span class="text-[9px] font-normal text-slate-400">(${unitSuffix})</span></div>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap gap-1 pt-0.5">
+          <button type="button" onclick="openProjectModal('${jsKey}')"
+                  class="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white text-[10.5px] font-semibold px-2 py-1.5 rounded-lg transition-colors">
+            📊 ดูสินค้า
+          </button>
+          <button type="button" onclick="switchDashboardTab('sitevisit')"
+                  class="flex-1 bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 text-[10.5px] font-semibold px-2 py-1.5 rounded-lg transition-colors">
+            📸 หน้างาน
+          </button>
+        </div>
+        <div class="flex items-center justify-between gap-2 text-[10.5px] pt-0.5">
+          <a href="${navUrl}" target="_blank" rel="noopener noreferrer"
+             class="text-emerald-700 hover:underline font-semibold">
+            🧭 นำทาง Google Maps
+          </a>
+          <button type="button" onclick="openProjectLocationModal('${jsKey}')"
+                  class="text-slate-500 hover:text-indigo-600 hover:underline font-medium">
+            ✏️ แก้พิกัด
+          </button>
+        </div>
+      </div>
+    `;
+
+    const marker = L.marker([loc.lat, loc.lng], {
+      icon: customIcon,
+      zIndexOffset: isSelectedMaster ? 1000 : (status.code === 'risk' ? 500 : 100)
+    });
+
+    marker.bindPopup(popupHtml, { maxWidth: 280, closeButton: true });
+    marker.on('click', () => {
+      if (projectMapPinPickerMode) return;
+      selectProjectFromMap(p.key);
+    });
+
+    marker.addTo(projectMapMarkersLayer);
+    projectMapRenderedMarkersByKey[p.key] = marker;
+
+    if (isSelectedMaster) {
+      selectedMarkerRef = marker;
+    }
+  });
+
+  // Two-Way Sync Zoom Behavior
+  if (selectedMasterProject !== 'all' && selectedMarkerRef) {
+    if (lastMapAutoFocusedKey !== selectedMasterProject) {
+      lastMapAutoFocusedKey = selectedMasterProject;
+      const targetLatLng = selectedMarkerRef.getLatLng();
+      projectMapInstance.flyTo(targetLatLng, Math.max(projectMapInstance.getZoom(), 13), { duration: 0.65 });
+    }
+    setTimeout(() => {
+      try {
+        selectedMarkerRef.openPopup();
+      } catch (_) {}
+    }, 120);
+  } else if (selectedMasterProject === 'all' && lastMapAutoFocusedKey !== 'all') {
+    lastMapAutoFocusedKey = 'all';
+    if (enrichedPinned.length > 0) {
+      fitMapToAllMarkers();
+    }
+  }
+}
+
+// ==========================================
+// 3. Pin Picker Mode & Location Modal
+// ==========================================
+
+function openProjectLocationModal(preselectKey = '', pickedCoords = null) {
+  const modal = document.getElementById('projectLocationModal');
+  const selectEl = document.getElementById('locModalProjectSelect');
+  if (!modal || !selectEl) return;
+
+  const allProjects = getAllKnownProjectsForMap().sort((a, b) => a.name.localeCompare(b.name, 'th'));
+
+  let optsHtml = '<option value="">-- เลือกโครงการที่ต้องการปักหมุด --</option>';
+  allProjects.forEach(p => {
+    const hasLoc = Boolean(getProjectLocation(p.id, p.name, p.key));
+    const prefix = hasLoc ? '✅ ' : '⏳ ';
+    optsHtml += `<option value="${escapeHtml(p.key)}">${prefix}${escapeHtml(p.name)}${p.id ? ` (${escapeHtml(p.id)})` : ''}</option>`;
+  });
+  selectEl.innerHTML = optsHtml;
+
+  const targetKey = preselectKey || (selectedMasterProject !== 'all' ? selectedMasterProject : '');
+  if (targetKey && Array.from(selectEl.options).some(o => o.value === targetKey)) {
+    selectEl.value = targetKey;
+  }
+
+  onLocModalProjectChange();
+
+  if (pickedCoords && typeof pickedCoords.lat === 'number' && typeof pickedCoords.lng === 'number') {
+    document.getElementById('locModalLatInput').value = pickedCoords.lat;
+    document.getElementById('locModalLngInput').value = pickedCoords.lng;
+    const statusEl = document.getElementById('locModalParseHint');
+    if (statusEl) {
+      statusEl.textContent = `✅ รับพิกัดจากแผนที่แล้ว: ${pickedCoords.lat}, ${pickedCoords.lng}`;
+      statusEl.className = 'text-[11px] font-semibold text-emerald-700';
+    }
+  }
+
+  renderPinnedProjectsListInModal();
+  modal.classList.remove('hidden');
+}
+
+function closeProjectLocationModal() {
+  const modal = document.getElementById('projectLocationModal');
+  if (modal) modal.classList.add('hidden');
+}
+
+function onLocModalProjectChange() {
+  const projKey = document.getElementById('locModalProjectSelect')?.value || '';
+  const latInput = document.getElementById('locModalLatInput');
+  const lngInput = document.getElementById('locModalLngInput');
+  const addrInput = document.getElementById('locModalAddressInput');
+  const gmapInput = document.getElementById('locModalGoogleMapsInput');
+  const hintEl = document.getElementById('locModalParseHint');
+  const delBtn = document.getElementById('locModalDeleteBtn');
+
+  if (gmapInput) gmapInput.value = '';
+  if (hintEl) {
+    hintEl.textContent = 'รองรับลิงก์ Google Maps (แบบเต็มที่มี @lat,lng) หรือพิมพ์พิกัด เช่น 13.7563, 100.5018';
+    hintEl.className = 'text-[10.5px] text-slate-400';
+  }
+
+  const allProjects = getAllKnownProjectsForMap();
+  const proj = allProjects.find(p => p.key === projKey);
+  const existing = proj ? getProjectLocation(proj.id, proj.name, proj.key) : (projectLocationsMap[projKey] || null);
+
+  if (existing) {
+    if (latInput) latInput.value = existing.lat;
+    if (lngInput) lngInput.value = existing.lng;
+    if (addrInput) addrInput.value = existing.address || '';
+    if (delBtn) delBtn.classList.remove('hidden');
+  } else {
+    if (latInput) latInput.value = '';
+    if (lngInput) lngInput.value = '';
+    if (addrInput) addrInput.value = '';
+    if (delBtn) delBtn.classList.add('hidden');
+  }
+}
+
+function handleGoogleMapsLinkInput() {
+  const raw = document.getElementById('locModalGoogleMapsInput')?.value || '';
+  const hintEl = document.getElementById('locModalParseHint');
+  if (!raw.trim()) return;
+
+  const parsed = parseCoordinatesFromInput(raw);
+  if (parsed) {
+    document.getElementById('locModalLatInput').value = parsed.lat;
+    document.getElementById('locModalLngInput').value = parsed.lng;
+    if (hintEl) {
+      hintEl.textContent = `✅ แกะพิกัดสำเร็จ: ${parsed.lat}, ${parsed.lng}`;
+      hintEl.className = 'text-[11px] font-semibold text-emerald-700';
+    }
+  } else if (hintEl) {
+    hintEl.textContent = '⚠️ ไม่พบตัวเลขพิกัดในลิงก์นี้ (หากเป็นลิงก์สั้น maps.app.goo.gl ให้เปิดในเบราว์เซอร์แล้วคัดลอก URL เต็มที่มี @lat,lng)';
+    hintEl.className = 'text-[11px] font-medium text-amber-700';
+  }
+}
+
+function useCurrentGpsForLocationModal() {
+  if (!navigator.geolocation) {
+    alert('เบราว์เซอร์นี้ไม่รองรับการดึงพิกัด GPS');
+    return;
+  }
+  const hintEl = document.getElementById('locModalParseHint');
+  if (hintEl) {
+    hintEl.textContent = '📡 กำลังดึงพิกัด GPS ปัจจุบันจากอุปกรณ์...';
+    hintEl.className = 'text-[11px] font-semibold text-sky-700';
+  }
+
+  navigator.geolocation.getCurrentPosition(
+    (pos) => {
+      const lat = Number(pos.coords.latitude.toFixed(6));
+      const lng = Number(pos.coords.longitude.toFixed(6));
+      document.getElementById('locModalLatInput').value = lat;
+      document.getElementById('locModalLngInput').value = lng;
+      if (hintEl) {
+        hintEl.textContent = `✅ ดึงพิกัด GPS สำเร็จ: ${lat}, ${lng}`;
+        hintEl.className = 'text-[11px] font-semibold text-emerald-700';
+      }
+    },
+    (err) => {
+      alert('ไม่สามารถดึงพิกัด GPS ได้: ' + err.message);
+      if (hintEl) {
+        hintEl.textContent = '⚠️ ไม่สามารถดึงพิกัด GPS ได้ กรุณาอนุญาตสิทธิ์ Location หรือปักหมุดบนแผนที่แทน';
+        hintEl.className = 'text-[11px] text-rose-600';
+      }
+    },
+    { enableHighAccuracy: true, timeout: 10000 }
+  );
+}
+
+function startMapPinPickerFromModal() {
+  const projKey = document.getElementById('locModalProjectSelect')?.value || '';
+  if (!projKey) {
+    alert('กรุณาเลือกโครงการก่อนกดจิ้มตำแหน่งบนแผนที่');
+    return;
+  }
+  projectMapPinPickerTargetKey = projKey;
+  projectMapPinPickerMode = true;
+  closeProjectLocationModal();
+
+  // สลับกลับมาแท็บ Overview ถ้าไม่ได้อยู่
+  if (typeof switchDashboardTab === 'function') {
+    switchDashboardTab('overview');
+  }
+
+  const banner = document.getElementById('mapPinPickerBanner');
+  if (banner) banner.classList.remove('hidden');
+
+  const emptyOverlay = document.getElementById('mapEmptyOverlay');
+  if (emptyOverlay) emptyOverlay.classList.add('hidden');
+
+  const container = document.getElementById('projectMapContainer');
+  if (container) {
+    container.classList.add('map-pin-picker-cursor');
+    container.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+}
+
+function exitMapPinPickerMode() {
+  projectMapPinPickerMode = false;
+  const banner = document.getElementById('mapPinPickerBanner');
+  if (banner) banner.classList.add('hidden');
+  const container = document.getElementById('projectMapContainer');
+  if (container) container.classList.remove('map-pin-picker-cursor');
+}
+
+async function saveProjectLocationFromModal() {
+  const projKey = document.getElementById('locModalProjectSelect')?.value || '';
+  const lat = parseFloat(document.getElementById('locModalLatInput')?.value || '');
+  const lng = parseFloat(document.getElementById('locModalLngInput')?.value || '');
+  const address = (document.getElementById('locModalAddressInput')?.value || '').trim();
+
+  if (!projKey) {
+    alert('กรุณาเลือกโครงการ');
+    return;
+  }
+  if (isNaN(lat) || isNaN(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+    alert('กรุณาระบุพิกัด Latitude (-90 ถึง 90) และ Longitude (-180 ถึง 180) ให้ถูกต้อง');
+    return;
+  }
+
+  const allProjects = getAllKnownProjectsForMap();
+  const proj = allProjects.find(p => p.key === projKey);
+
+  projectLocationsMap[projKey] = {
+    projectKey: projKey,
+    projectId: proj ? proj.id : '',
+    projectName: proj ? proj.name : projKey,
+    lat: Number(lat.toFixed(6)),
+    lng: Number(lng.toFixed(6)),
+    address: address,
+    updatedAt: new Date().toISOString()
+  };
+
+  if (!db && typeof initIndexedDB === 'function') await initIndexedDB();
+  await dbSave('settings', { key: 'project_locations', value: projectLocationsMap });
+
+  lastMapAutoFocusedKey = null;
+  renderProjectMap();
+  renderPinnedProjectsListInModal();
+  onLocModalProjectChange();
+
+  // อัปเดต option เครื่องหมาย ✅
+  const selectEl = document.getElementById('locModalProjectSelect');
+  if (selectEl) {
+    const opt = selectEl.querySelector(`option[value="${CSS.escape(projKey)}"]`);
+    if (opt && opt.textContent.startsWith('⏳ ')) {
+      opt.textContent = opt.textContent.replace(/^⏳ /, '✅ ');
+    }
+  }
+}
+
+async function deleteProjectLocationFromModal(overrideKey = '') {
+  const projKey = overrideKey || document.getElementById('locModalProjectSelect')?.value || '';
+  if (!projKey || !projectLocationsMap[projKey]) return;
+
+  if (!confirm('ต้องการลบพิกัดแผนที่ของโครงการนี้ใช่หรือไม่?')) return;
+
+  delete projectLocationsMap[projKey];
+  if (!db && typeof initIndexedDB === 'function') await initIndexedDB();
+  await dbSave('settings', { key: 'project_locations', value: projectLocationsMap });
+
+  renderProjectMap();
+  renderPinnedProjectsListInModal();
+  onLocModalProjectChange();
+}
+
+function renderPinnedProjectsListInModal() {
+  const container = document.getElementById('locModalPinnedList');
+  if (!container) return;
+
+  const entries = Object.entries(projectLocationsMap || {});
+  if (entries.length === 0) {
+    container.innerHTML = `<div class="text-slate-400 text-center py-3">ยังไม่มีโครงการที่ปักหมุดไว้</div>`;
+    return;
+  }
+
+  container.innerHTML = entries.map(([key, loc]) => {
+    const jsKey = escapeJsString(key);
+    return `
+      <div class="flex items-center justify-between gap-2 p-2 rounded-xl bg-slate-50 border border-slate-200/70">
+        <div class="min-w-0">
+          <div class="font-semibold text-slate-800 truncate">${escapeHtml(loc.projectName || key)}</div>
+          <div class="text-[10px] font-mono text-slate-500">${loc.lat}, ${loc.lng}${loc.address ? ` • ${escapeHtml(loc.address)}` : ''}</div>
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button type="button" onclick="document.getElementById('locModalProjectSelect').value='${jsKey}'; onLocModalProjectChange();"
+                  class="text-[11px] text-indigo-600 hover:underline font-semibold">แก้ไข</button>
+          <button type="button" onclick="deleteProjectLocationFromModal('${jsKey}')"
+                  class="text-[11px] text-rose-600 hover:underline font-semibold">ลบ</button>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+// ==========================================
+// 4. Export Data & Off-screen HD Map Renderer (HTML & PowerPoint)
+// ==========================================
+
+function buildProjectMapDataForExport() {
+  const allProjects = getAllKnownProjectsForMap();
+  const unitSuffix = getUnitSuffix();
+
+  const selectedProjects = allProjects.filter(p =>
+    typeof isProjectSelectedForPptx === 'function'
+      ? isProjectSelectedForPptx(p.id, p.name, p.key)
+      : true
+  );
+
+  const avgRopp = selectedProjects.length > 0
+    ? selectedProjects.reduce((s, p) => s + (p.totalRopp || 0), 0) / selectedProjects.length
+    : 0;
+  const maxRopp = selectedProjects.reduce((m, p) => Math.max(m, p.totalRopp || 0), 0);
+
+  const points = [];
+  let countStar = 0;
+  let countPush = 0;
+  let countRisk = 0;
+  let totalGap = 0;
+
+  selectedProjects.forEach(p => {
+    const loc = getProjectLocation(p.id, p.name, p.key);
+    if (!loc || typeof loc.lat !== 'number' || typeof loc.lng !== 'number') return;
+
+    const miniKpi = typeof getProjectSalesMiniKpi === 'function'
+      ? getProjectSalesMiniKpi(p.id, p.name)
+      : { ropp: p.totalRopp, act: p.totalAct, gap: p.remainingGap, rate: p.rate, inactiveCount: 0, unitSuffix, sourceLabel: 'Sales' };
+
+    const status = classifyProjectMapStatus(p, avgRopp, miniKpi);
+    if (status.code === 'star') countStar++;
+    else if (status.code === 'push') countPush++;
+    else if (status.code === 'risk') countRisk++;
+    totalGap += (miniKpi.gap || 0);
+
+    const radiusPx = maxRopp > 0
+      ? Math.round(9 + Math.sqrt(Math.max(0, miniKpi.ropp || 0) / maxRopp) * 15)
+      : 12;
+
+    points.push({
+      key: p.key,
+      id: p.id || '-',
+      name: p.name,
+      lat: loc.lat,
+      lng: loc.lng,
+      address: loc.address || '',
+      ropp: miniKpi.ropp || 0,
+      act: miniKpi.act || 0,
+      gap: miniKpi.gap || 0,
+      rate: Number(miniKpi.rate || 0),
+      sourceLabel: miniKpi.sourceLabel || 'Sales',
+      statusCode: status.code,
+      statusLabel: status.label,
+      color: status.color,
+      radiusPx
+    });
+  });
+
+  if (points.length === 0) return null;
+
+  const insightText = `แสดงตำแหน่งโครงการที่ปักหมุด ${points.length} จาก ${selectedProjects.length} โครงการ  |  ผลงานดี ${countStar} • เร่งปิดการขาย ${countPush} • เฝ้าระวัง ${countRisk}  |  โอกาสคงเหลือรวม ${formatNumber(totalGap)} ${unitSuffix}`;
+
+  return {
+    unitSuffix,
+    totalSelectedCount: selectedProjects.length,
+    pinnedCount: points.length,
+    counts: { star: countStar, push: countPush, risk: countRisk },
+    totalGap,
+    insightText,
+    points
+  };
+}
+
+/**
+ * เรนเดอร์แผนที่ความละเอียดสูง (1400x600 PNG) สำหรับส่งออก PowerPoint (.pptx)
+ * ใช้ CartoDB Tiles (CORS-enabled) ประกอบลง Off-screen Canvas + วาดหมุดและป้ายชื่อโครงการ
+ * มี Offline/CORS Fallback วาดกริดพิกัดสะอาดๆ อัตโนมัติหากไม่มีอินเทอร์เน็ต
+ */
+async function renderOffscreenMapPngForSelectedProjects() {
+  const mapData = buildProjectMapDataForExport();
+  if (!mapData || !mapData.points || mapData.points.length === 0) return null;
+
+  const W = 1400;
+  const H = 600;
+  const TILE_SIZE = 256;
+
+  const lonToWorldX = (lon, z) => ((lon + 180) / 360) * TILE_SIZE * Math.pow(2, z);
+  const latToWorldY = (lat, z) => {
+    const rad = (lat * Math.PI) / 180;
+    return ((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2) * TILE_SIZE * Math.pow(2, z);
+  };
+
+  let minLat = Infinity, maxLat = -Infinity, minLng = Infinity, maxLng = -Infinity;
+  mapData.points.forEach(pt => {
+    if (pt.lat < minLat) minLat = pt.lat;
+    if (pt.lat > maxLat) maxLat = pt.lat;
+    if (pt.lng < minLng) minLng = pt.lng;
+    if (pt.lng > maxLng) maxLng = pt.lng;
+  });
+
+  // คำนวณ Zoom ที่พอดีกับพื้นที่ 1400x600 (เว้นขอบ 120px)
+  let zoom = 13;
+  if (mapData.points.length > 1) {
+    for (let z = 15; z >= 4; z--) {
+      const spanX = Math.abs(lonToWorldX(maxLng, z) - lonToWorldX(minLng, z));
+      const spanY = Math.abs(latToWorldY(minLat, z) - latToWorldY(maxLat, z));
+      if (spanX <= (W - 240) && spanY <= (H - 180)) {
+        zoom = z;
+        break;
+      }
+      zoom = z;
+    }
+  }
+
+  const centerWorldX = (lonToWorldX(minLng, zoom) + lonToWorldX(maxLng, zoom)) / 2;
+  const centerWorldY = (latToWorldY(minLat, zoom) + latToWorldY(maxLat, zoom)) / 2;
+  const originWorldX = centerWorldX - W / 2;
+  const originWorldY = centerWorldY - H / 2;
+
+  const minTileX = Math.floor(originWorldX / TILE_SIZE);
+  const maxTileX = Math.floor((originWorldX + W) / TILE_SIZE);
+  const minTileY = Math.floor(originWorldY / TILE_SIZE);
+  const maxTileY = Math.floor((originWorldY + H) / TILE_SIZE);
+  const maxTileIdx = Math.pow(2, zoom);
+
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+
+  // พื้นหลังสำรองกรณี Tile โหลดไม่ทันหรือออฟไลน์
+  ctx.fillStyle = '#f1f5f9';
+  ctx.fillRect(0, 0, W, H);
+
+  const loadTileImage = (tx, ty) => new Promise((resolve) => {
+    if (ty < 0 || ty >= maxTileIdx) return resolve(null);
+    const wrappedX = ((tx % maxTileIdx) + maxTileIdx) % maxTileIdx;
+    const sub = ['a', 'b', 'c', 'd'][Math.abs(tx + ty) % 4];
+    const url = `https://${sub}.basemaps.cartocdn.com/rastertiles/voyager/${zoom}/${wrappedX}/${ty}.png`;
+
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        resolve(null);
+      }
+    }, 3500);
+
+    img.onload = () => {
+      if (!settled) {
+        settled = true;
+        clearTimeout(timer);
+        resolve({ img, tx, ty });
+      }
+    };
+    img.onerror = () => {
+      if (!settled) {
+        settled = true;
+        clearTimeout(timer);
+        resolve(null);
+      }
+    };
+    img.src = url;
+  });
+
+  const tilePromises = [];
+  for (let tx = minTileX; tx <= maxTileX; tx++) {
+    for (let ty = minTileY; ty <= maxTileY; ty++) {
+      tilePromises.push(loadTileImage(tx, ty));
+    }
+  }
+
+  const loadedTiles = await Promise.all(tilePromises);
+  let drawnTileCount = 0;
+
+  loadedTiles.forEach(res => {
+    if (!res || !res.img) return;
+    const drawX = Math.round(res.tx * TILE_SIZE - originWorldX);
+    const drawY = Math.round(res.ty * TILE_SIZE - originWorldY);
+    try {
+      ctx.drawImage(res.img, drawX, drawY, TILE_SIZE, TILE_SIZE);
+      drawnTileCount++;
+    } catch (_) {}
+  });
+
+  // Offline / CORS Fallback Grid
+  if (drawnTileCount === 0) {
+    ctx.strokeStyle = '#e2e8f0';
+    ctx.lineWidth = 1;
+    for (let gx = 0; gx < W; gx += 70) {
+      ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, H); ctx.stroke();
+    }
+    for (let gy = 0; gy < H; gy += 70) {
+      ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(W, gy); ctx.stroke();
+    }
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = '13px Tahoma';
+    ctx.fillText('Offline Geo-Coordinate View (Relative Positions)', 20, 28);
+  }
+
+  // วาดหมุดโครงการเรียงตาม Ropp (ใหญ่ไปเล็กเพื่อให้หมุดเล็กอยู่ด้านบน)
+  const sortedPts = [...mapData.points].sort((a, b) => (b.ropp || 0) - (a.ropp || 0));
+  const placedLabels = [];
+
+  sortedPts.forEach(pt => {
+    const px = lonToWorldX(pt.lng, zoom) - originWorldX;
+    const py = latToWorldY(pt.lat, zoom) - originWorldY;
+    const r = pt.radiusPx;
+
+    // เงาหมุด
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(px, py + 2, r + 2, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.22)';
+    ctx.fill();
+
+    // วงกลมหลัก
+    ctx.beginPath();
+    ctx.arc(px, py, r, 0, Math.PI * 2);
+    ctx.fillStyle = pt.color;
+    ctx.fill();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#ffffff';
+    ctx.stroke();
+
+    // จุดขาวตรงกลาง
+    ctx.beginPath();
+    ctx.arc(px, py, Math.max(3, r * 0.28), 0, Math.PI * 2);
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+    ctx.restore();
+
+    // วาดป้ายชื่อโครงการแบบกันทับซ้อน
+    const shortName = typeof truncateProjectName20 === 'function' ? truncateProjectName20(pt.name) : pt.name.slice(0, 20);
+    ctx.font = 'bold 12px Tahoma';
+    const textW = ctx.measureText(shortName).width;
+    const boxW = textW + 14;
+    const boxH = 22;
+    let boxX = Math.max(8, Math.min(W - boxW - 8, px - boxW / 2));
+    let boxY = py - r - boxH - 6;
+    if (boxY < 8) boxY = py + r + 6;
+
+    const overlaps = placedLabels.some(lb =>
+      !(boxX + boxW < lb.x || boxX > lb.x + lb.w || boxY + boxH < lb.y || boxY > lb.y + lb.h)
+    );
+
+    if (!overlaps && placedLabels.length < 18) {
+      placedLabels.push({ x: boxX, y: boxY, w: boxW, h: boxH });
+      ctx.save();
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.86)';
+      ctx.beginPath();
+      if (ctx.roundRect) {
+        ctx.roundRect(boxX, boxY, boxW, boxH, 6);
+      } else {
+        ctx.rect(boxX, boxY, boxW, boxH);
+      }
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(shortName, boxX + 7, boxY + boxH / 2);
+      ctx.restore();
+    }
+  });
+
+  // วาด Legend มุมล่างซ้าย
+  const legendItems = [
+    { color: '#059669', label: 'ผลงานดี (≥50%)' },
+    { color: '#d97706', label: 'เร่งปิดการขาย' },
+    { color: '#e11d48', label: 'เฝ้าระวัง/เสี่ยง' },
+    { color: '#4f46e5', label: 'ติดตามทั่วไป' }
+  ];
+  const legW = 470;
+  const legH = 34;
+  ctx.save();
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
+  ctx.strokeStyle = '#cbd5e1';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(14, H - legH - 14, legW, legH, 10);
+  else ctx.rect(14, H - legH - 14, legW, legH);
+  ctx.fill();
+  ctx.stroke();
+
+  let lx = 26;
+  const ly = H - legH / 2 - 14;
+  ctx.font = 'bold 11.5px Tahoma';
+  ctx.textBaseline = 'middle';
+  legendItems.forEach(item => {
+    ctx.beginPath();
+    ctx.arc(lx + 6, ly, 6, 0, Math.PI * 2);
+    ctx.fillStyle = item.color;
+    ctx.fill();
+    ctx.fillStyle = '#1e293b';
+    ctx.fillText(item.label, lx + 17, ly);
+    lx += ctx.measureText(item.label).width + 32;
+  });
+  ctx.restore();
+
+  // Attribution มุมล่างขวา
+  ctx.save();
+  ctx.fillStyle = 'rgba(255,255,255,0.85)';
+  ctx.fillRect(W - 210, H - 24, 200, 18);
+  ctx.fillStyle = '#64748b';
+  ctx.font = '10px Tahoma';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('© OpenStreetMap • © CARTO', W - 200, H - 15);
+  ctx.restore();
+
+  let dataUrl = '';
+  try {
+    dataUrl = canvas.toDataURL('image/png');
+  } catch (secErr) {
+    console.warn('Canvas tainted by map tiles, retrying offline fallback:', secErr);
+    return null;
+  }
+
+  return {
+    dataUrl,
+    insightText: mapData.insightText,
+    pinnedCount: mapData.pinnedCount,
+    totalSelectedCount: mapData.totalSelectedCount
+  };
+}
+
+// Export functions to global window scope
+window.getProjectLocation = getProjectLocation;
+window.renderProjectMap = renderProjectMap;
+window.resizeProjectMap = resizeProjectMap;
+window.toggleProjectMapLayer = toggleProjectMapLayer;
+window.setProjectMapStatusFilter = setProjectMapStatusFilter;
+window.selectProjectFromMap = selectProjectFromMap;
+window.resetMapToAllProjects = resetMapToAllProjects;
+window.openProjectLocationModal = openProjectLocationModal;
+window.closeProjectLocationModal = closeProjectLocationModal;
+window.onLocModalProjectChange = onLocModalProjectChange;
+window.handleGoogleMapsLinkInput = handleGoogleMapsLinkInput;
+window.useCurrentGpsForLocationModal = useCurrentGpsForLocationModal;
+window.startMapPinPickerFromModal = startMapPinPickerFromModal;
+window.exitMapPinPickerMode = exitMapPinPickerMode;
+window.saveProjectLocationFromModal = saveProjectLocationFromModal;
+window.deleteProjectLocationFromModal = deleteProjectLocationFromModal;
+window.buildProjectMapDataForExport = buildProjectMapDataForExport;
+window.renderOffscreenMapPngForSelectedProjects = renderOffscreenMapPngForSelectedProjects;

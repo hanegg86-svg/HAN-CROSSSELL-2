@@ -1241,6 +1241,7 @@ function collectAvailableChartConfigs() {
   const hasParsedRows = Array.isArray(parsedDataRowsGlobal) && parsedDataRowsGlobal.length > 0;
   const hasForecastMonths = Array.isArray(availableForecastMonths) && availableForecastMonths.length > 0;
   const hasPortfolioData = Boolean(buildPortfolioQuadrantDataForExport());
+  const hasProjectMapData = typeof buildProjectMapDataForExport === 'function' && Boolean(buildProjectMapDataForExport());
 
   const dStartLabel = getSelectElementOptionText('dealerCompStartMonthSelect');
   const dEndLabel = getSelectElementOptionText('dealerCompEndMonthSelect');
@@ -1259,6 +1260,13 @@ function collectAvailableChartConfigs() {
   const actualFilterNote = getForecastActualFilterNote();
 
   const candidates = [
+    {
+      id: 'projectLocationMap',
+      available: hasProjectMapData,
+      title: `แผนที่ตำแหน่งและสถานะโครงการ (Project Location Map) (${dealerUnitText})`,
+      subtitle: 'แสดงพิกัดโครงการที่ปักหมุด • สีหมุดตามสถานะผลงาน • ขนาดวงกลมตามมูลค่าโอกาส (Ropp)',
+      category: 'Project Map'
+    },
     {
       id: 'portfolioBubbleChart',
       available: hasPortfolioData,
@@ -2060,7 +2068,7 @@ async function executePptxExport(mode = 'combined') {
         if (statusText) statusText.textContent = 'กำลังสร้างไฟล์ที่ 2: Sales Analytics, Forecast Matrix & Charts (.pptx)...';
         const pptxCharts = createBasePptxInstance('Sales & Cross-sell Analytics');
         addCoverSlide(pptxCharts, 'รายงานวิเคราะห์ยอดขาย กราฟ และตารางคาดการณ์', 'สรุปตัวชี้วัด KPI, แผนผังพอร์ตโครงการ, เปรียบเทียบ Ropp vs Actual และตารางคาดการณ์ยอดขาย');
-        buildAnalyticsAndChartSlides(pptxCharts, charts, false);
+        await buildAnalyticsAndChartSlides(pptxCharts, charts, false);
         await pptxCharts.writeFile({ fileName: `Sales_Charts_Analytics${projSlug}_${dateStamp}.pptx` });
         exportedCount++;
       }
@@ -2087,7 +2095,7 @@ async function executePptxExport(mode = 'combined') {
       if (statusText) statusText.textContent = 'กำลังสร้างไฟล์ PowerPoint: Sales Analytics, Forecast Matrix & Charts...';
       const pptx = createBasePptxInstance('Sales & Cross-sell Analytics');
       addCoverSlide(pptx, 'รายงานวิเคราะห์ยอดขาย กราฟ และตารางคาดการณ์', 'สรุปตัวชี้วัด KPI, แผนผังพอร์ตโครงการ, เปรียบเทียบ Ropp vs Actual และตารางคาดการณ์ยอดขาย');
-      buildAnalyticsAndChartSlides(pptx, charts, false);
+      await buildAnalyticsAndChartSlides(pptx, charts, false);
       await pptx.writeFile({ fileName: `Sales_Charts_Analytics${projSlug}_${dateStamp}.pptx` });
       closePptxExportModal();
       return;
@@ -2102,7 +2110,7 @@ async function executePptxExport(mode = 'combined') {
     );
 
     if (hasSalesData || charts.length > 0) {
-      buildAnalyticsAndChartSlides(pptx, charts, true);
+      await buildAnalyticsAndChartSlides(pptx, charts, true);
     }
     if (visits.length > 0) {
       buildSiteReportSlides(pptx, visits, true, onePageSummaryData);
@@ -2309,7 +2317,7 @@ function addSlideFooter(slide, pptx, sectionLabel = '') {
 // ==========================================
 // ส่วนที่ 1: สไลด์ KPI, แผนผังพอร์ตโครงการ, กราฟวิเคราะห์ และตาราง Matrix
 // ==========================================
-function buildAnalyticsAndChartSlides(pptx, charts, includeSectionDivider) {
+async function buildAnalyticsAndChartSlides(pptx, charts, includeSectionDivider) {
   if (includeSectionDivider) {
     addSectionDividerSlide(
       pptx,
@@ -2322,14 +2330,22 @@ function buildAnalyticsAndChartSlides(pptx, charts, includeSectionDivider) {
 
   addKpiSummarySlide(pptx);
 
-  charts.forEach(chartCfg => {
-    const captured = renderOffscreenChartPngForSelectedProjects(chartCfg.id);
-    if (!captured) return;
+  for (const chartCfg of charts) {
+    let captured = null;
+    if (chartCfg.id === 'projectLocationMap') {
+      if (typeof renderOffscreenMapPngForSelectedProjects === 'function') {
+        captured = await renderOffscreenMapPngForSelectedProjects();
+      }
+    } else {
+      captured = renderOffscreenChartPngForSelectedProjects(chartCfg.id);
+    }
+    if (!captured) continue;
 
     const slide = pptx.addSlide();
     let badgeColor = PPTX_THEME.indigo;
     if (chartCfg.category === 'Actual Performance') badgeColor = PPTX_THEME.emerald;
     else if (chartCfg.category === 'Portfolio Strategy') badgeColor = PPTX_THEME.amber;
+    else if (chartCfg.category === 'Project Map') badgeColor = PPTX_THEME.teal;
 
     addSlideHeaderBar(
       slide,
@@ -2377,7 +2393,7 @@ function buildAnalyticsAndChartSlides(pptx, charts, includeSectionDivider) {
     });
 
     addSlideFooter(slide, pptx, chartCfg.category);
-  });
+  }
 
   addForecastMatrixSlides(pptx);
 }

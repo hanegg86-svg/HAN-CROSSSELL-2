@@ -22,8 +22,12 @@
   <!-- PptxGenJS (PowerPoint Export) -->
   <script src="https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js"></script>
 
+  <!-- Leaflet.js (Interactive Project Location Map) -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+
   <!-- Custom Stylesheet -->
-  <link rel="stylesheet" href="style.css?v=24">
+  <link rel="stylesheet" href="style.css?v=25">
   <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet">
 </head>
 <body class="bg-[#f6f8fb] text-slate-800 min-h-screen flex flex-col">
@@ -345,8 +349,134 @@
         </button>
       </div>
 
-      <!-- TAB PANEL: OVERVIEW (Portfolio Bubble + Main Analysis + Inactive Monitor) -->
+      <!-- TAB PANEL: OVERVIEW (Project Map + Portfolio Bubble + Main Analysis + Inactive Monitor) -->
       <div id="tabPanel-overview" class="tab-panel space-y-6">
+        <!-- Interactive Project Location Map Card -->
+        <div id="projectMapCard" class="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden flex flex-col">
+          <div class="p-4 sm:p-5 border-b border-slate-100 flex flex-col lg:flex-row justify-between items-start lg:items-center gap-3">
+            <div>
+              <h2 class="text-base font-bold text-slate-900 flex items-center gap-2 flex-wrap">
+                <span>🗺️</span>
+                <span>แผนที่โครงการ (Project Location Map)</span>
+                <span id="mapPinnedCountBadge" class="text-[11px] font-bold bg-teal-50 text-teal-700 border border-teal-200 px-2.5 py-0.5 rounded-full">
+                  ปักหมุดแล้ว 0 / 0 โครงการ
+                </span>
+              </h2>
+              <p class="text-xs text-slate-400 mt-0.5">
+                คลิกที่หมุดโครงการบนแผนที่เพื่อเลือกกรองข้อมูลทั้ง Dashboard ทันที • สีหมุดตามสถานะ • ขนาดตามมูลค่าโอกาส (Ropp)
+              </p>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2 w-full lg:w-auto">
+              <!-- ค้นหาชื่อโครงการบนแผนที่ -->
+              <div class="relative flex-1 sm:flex-initial">
+                <input type="text" id="mapProjectSearchInput" placeholder="ค้นหาโครงการบนแผนที่..."
+                       class="w-full sm:w-44 bg-slate-50 border border-slate-200 rounded-xl pl-3 pr-2.5 py-1.5 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-teal-500/30 focus:border-teal-500">
+              </div>
+
+              <!-- กรองสถานะหมุด -->
+              <div class="flex items-center bg-slate-100/90 p-0.5 rounded-xl border border-slate-200/70 text-[11px]">
+                <button type="button" data-map-status="all" onclick="setProjectMapStatusFilter('all')"
+                        class="map-status-filter-btn px-2 py-1 rounded-lg font-bold bg-slate-800 text-white shadow-xs transition-colors">
+                  ทั้งหมด
+                </button>
+                <button type="button" data-map-status="star" onclick="setProjectMapStatusFilter('star')"
+                        class="map-status-filter-btn px-2 py-1 rounded-lg font-medium text-slate-600 hover:bg-slate-200/70 transition-colors">
+                  🟢 ดี
+                </button>
+                <button type="button" data-map-status="push" onclick="setProjectMapStatusFilter('push')"
+                        class="map-status-filter-btn px-2 py-1 rounded-lg font-medium text-slate-600 hover:bg-slate-200/70 transition-colors">
+                  🟠 เร่งปิด
+                </button>
+                <button type="button" data-map-status="risk" onclick="setProjectMapStatusFilter('risk')"
+                        class="map-status-filter-btn px-2 py-1 rounded-lg font-medium text-slate-600 hover:bg-slate-200/70 transition-colors">
+                  🔴 เสี่ยง
+                </button>
+              </div>
+
+              <!-- ปุ่มจัดการพิกัด / ปักหมุด -->
+              <button type="button" onclick="openProjectLocationModal()"
+                      class="px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold shadow-xs transition-colors flex items-center gap-1">
+                <span>📍</span> <span>ปักหมุดโครงการ</span>
+              </button>
+
+              <!-- สลับ Street / Satellite -->
+              <button type="button" id="toggleMapLayerBtn" onclick="toggleProjectMapLayer()"
+                      class="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold border border-slate-200 transition-colors">
+                🛰️ ดาวเทียม
+              </button>
+
+              <!-- ปุ่มรีเซ็ตดูทุกโครงการ -->
+              <button type="button" onclick="resetMapToAllProjects()" title="แสดงทุกโครงการบนแผนที่"
+                      class="px-2.5 py-1.5 rounded-xl bg-white hover:bg-slate-50 text-slate-600 text-xs font-semibold border border-slate-200 transition-colors">
+                🔄 รีเซ็ต
+              </button>
+
+              <!-- ปุ่มขยายเต็มจอ -->
+              <button type="button" onclick="toggleTableFullscreen('projectMapCard', this); setTimeout(() => { if (typeof resizeProjectMap === 'function') resizeProjectMap(); }, 120);"
+                      class="px-2.5 py-1.5 rounded-xl bg-white hover:bg-slate-50 text-slate-600 text-xs font-semibold border border-slate-200 transition-colors">
+                ⛶ ขยายเต็มจอ
+              </button>
+            </div>
+          </div>
+
+          <!-- แบนเนอร์แจ้งเตือนเมื่อโครงการที่เลือกอยู่ยังไม่ได้ปักหมุด -->
+          <div id="mapSelectedUnpinnedNotice" class="hidden px-4 py-2.5 bg-amber-50 border-b border-amber-200 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900">
+            <div class="flex items-center gap-2">
+              <span>⚠️</span>
+              <span>โครงการ <strong id="mapUnpinnedProjName">-</strong> ยังไม่ได้ระบุพิกัดบนแผนที่</span>
+            </div>
+            <button type="button" onclick="openProjectLocationModal(selectedMasterProject !== 'all' ? selectedMasterProject : '')"
+                    class="px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-semibold transition-colors">
+              📍 ปักหมุดโครงการนี้เลย
+            </button>
+          </div>
+
+          <!-- แบนเนอร์โหมด Click-to-Pin -->
+          <div id="mapPinPickerBanner" class="hidden px-4 py-2.5 bg-indigo-600 text-white flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div class="flex items-center gap-2 font-semibold">
+              <span>🎯</span>
+              <span>โหมดจิ้มพิกัดบนแผนที่: คลิกตำแหน่งโครงการที่ต้องการบนแผนที่ด้านล่างได้เลย</span>
+            </div>
+            <button type="button" onclick="exitMapPinPickerMode()"
+                    class="px-3 py-1 rounded-lg bg-white/20 hover:bg-white/30 text-white text-[11px] font-semibold transition-colors">
+              ยกเลิก
+            </button>
+          </div>
+
+          <!-- พื้นที่แผนที่ Leaflet -->
+          <div class="relative w-full">
+            <div id="projectMapContainer" class="w-full h-[360px] sm:h-[420px] bg-slate-100"></div>
+
+            <!-- Overlay กรณียังไม่มีโครงการถูกปักหมุดเลย -->
+            <div id="mapEmptyOverlay" class="hidden absolute inset-0 z-20 flex items-center justify-center p-4 pointer-events-none">
+              <div class="bg-white/95 backdrop-blur-xs border border-slate-200 rounded-2xl shadow-lg p-5 max-w-sm text-center pointer-events-auto">
+                <div class="text-2xl mb-1.5">📍</div>
+                <div class="text-sm font-bold text-slate-900">ยังไม่มีโครงการที่ปักหมุดบนแผนที่</div>
+                <p class="text-xs text-slate-500 mt-1 leading-relaxed">
+                  ไฟล์ CSV ยอดขายไม่มีพิกัด คุณสามารถวางลิงก์ Google Maps, จิ้มลงบนแผนที่ หรือใช้ GPS ปัจจุบันเพื่อปักหมุดได้ทันที
+                </p>
+                <button type="button" onclick="openProjectLocationModal()"
+                        class="mt-3 px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold shadow-xs transition-colors">
+                  📍 เริ่มปักหมุดโครงการแรก
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Legend ด้านล่างแผนที่ -->
+          <div class="px-4 py-2.5 bg-slate-50/80 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+            <div class="flex flex-wrap items-center gap-3">
+              <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-emerald-600 inline-block"></span> ผลงานดี (≥50%)</span>
+              <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-amber-500 inline-block"></span> เร่งปิดการขาย (&lt;50%)</span>
+              <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-rose-600 inline-block"></span> เฝ้าระวัง (หยุดซื้อ / 0%)</span>
+            </div>
+            <div class="text-[11px] text-slate-400">
+              💡 พิกัดถูกบันทึกอัตโนมัติในเครื่องและรวมใน Backup JSON
+            </div>
+          </div>
+        </div>
+
         <!-- Portfolio Quadrant Bubble Chart -->
         <div class="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5 space-y-3">
           <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
@@ -1318,6 +1448,13 @@
             </div>
             <span id="backupStatMergeRules" class="text-[11px] font-bold text-teal-700">กำลังตรวจ...</span>
           </label>
+          <label class="flex items-center justify-between p-2.5 rounded-xl bg-emerald-50/50 hover:bg-emerald-50 border border-emerald-200/70 cursor-pointer transition-colors">
+            <div class="flex items-center gap-2.5">
+              <input type="checkbox" id="backupCatProjectLocations" class="backup-cat-checkbox rounded text-emerald-600 focus:ring-emerald-500 w-3.5 h-3.5">
+              <span class="font-medium text-emerald-950">📍 พิกัดแผนที่โครงการ (Project Locations)</span>
+            </div>
+            <span id="backupStatProjectLocations" class="text-[11px] font-bold text-emerald-700">กำลังตรวจ...</span>
+          </label>
           <label class="flex items-center justify-between p-2.5 rounded-xl bg-purple-50/40 hover:bg-purple-50 border border-purple-200/70 cursor-pointer transition-colors">
             <div class="flex items-center gap-2.5">
               <input type="checkbox" id="backupCatApiKey" class="rounded text-purple-600 focus:ring-purple-500 w-3.5 h-3.5">
@@ -1770,15 +1907,110 @@
     }
   </script>
 
-  <!-- 8 Modular App Scripts (Updated Query Version ?v=24) -->
-  <script src="db.js?v=24"></script>
-  <script src="state.js?v=24"></script>
-  <script src="dealer.js?v=24"></script>
-  <script src="forecast.js?v=24"></script>
-  <script src="site-visit.js?v=24"></script>
-  <script src="sales-engine.js?v=24"></script>
-  <script src="pptx-export.js?v=24"></script>
-  <script src="html-slide-export.js?v=24"></script>
+  <!-- Modal 12: Project Location Pinning Modal -->
+  <div id="projectLocationModal" class="fixed inset-0 bg-slate-900/50 modal-backdrop z-[65] hidden flex items-center justify-center p-3 sm:p-4">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-xl w-full max-h-[90vh] flex flex-col overflow-hidden border border-slate-200/80">
+      <div class="p-4 sm:p-5 border-b border-slate-100 flex justify-between items-center shrink-0">
+        <div class="flex items-center gap-2.5">
+          <span class="w-9 h-9 rounded-xl bg-teal-50 text-teal-700 flex items-center justify-center text-lg">📍</span>
+          <div>
+            <h3 class="text-base font-bold text-slate-900">ปักหมุดพิกัดโครงการ (Project Location)</h3>
+            <p class="text-[11px] text-slate-400">วางลิงก์ Google Maps, จิ้มบนแผนที่ หรือใช้ GPS ปัจจุบัน</p>
+          </div>
+        </div>
+        <button type="button" onclick="closeProjectLocationModal()" class="text-slate-400 hover:text-slate-700 text-xl font-bold px-2">&times;</button>
+      </div>
+
+      <div class="p-4 sm:p-5 overflow-y-auto space-y-4 text-xs flex-1">
+        <!-- เลือกโครงการ -->
+        <div>
+          <label for="locModalProjectSelect" class="block font-semibold text-slate-700 mb-1">1. เลือกโครงการที่ต้องการปักหมุด</label>
+          <select id="locModalProjectSelect" onchange="onLocModalProjectChange()"
+                  class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-500/30 focus:border-teal-500">
+            <option value="">-- เลือกโครงการ --</option>
+          </select>
+        </div>
+
+        <!-- วางลิงก์ Google Maps หรือพิกัด -->
+        <div>
+          <label for="locModalGoogleMapsInput" class="block font-semibold text-slate-700 mb-1">2. วางลิงก์ Google Maps หรือพิกัด (Lat, Lng)</label>
+          <input type="text" id="locModalGoogleMapsInput" oninput="handleGoogleMapsLinkInput()"
+                 placeholder="เช่น https://maps.google.com/?q=13.7563,100.5018 หรือ 13.7563, 100.5018"
+                 class="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-500/30 focus:border-teal-500">
+          <div id="locModalParseHint" class="text-[11px] text-slate-400 mt-1">
+            รองรับลิงก์ Google Maps ที่มี @lat,lng หรือ ?q=lat,lng หรือพิมพ์ตัวเลขพิกัดโดยตรง
+          </div>
+        </div>
+
+        <!-- ปุ่มช่วยดึงพิกัด -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <button type="button" onclick="startMapPinPickerFromModal()"
+                  class="px-3 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 font-semibold flex items-center justify-center gap-1.5 transition-colors">
+            <span>🎯</span> <span>จิ้มตำแหน่งบนแผนที่</span>
+          </button>
+          <button type="button" onclick="useCurrentGpsForLocationModal()"
+                  class="px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-semibold flex items-center justify-center gap-1.5 transition-colors">
+            <span>📡</span> <span>ใช้พิกัด GPS ปัจจุบัน</span>
+          </button>
+        </div>
+
+        <!-- Lat / Lng -->
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label for="locModalLatInput" class="block font-semibold text-slate-700 mb-1">ละติจูด (Latitude)</label>
+            <input type="number" step="any" id="locModalLatInput" placeholder="13.756300"
+                   class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-mono text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-500/30 focus:border-teal-500">
+          </div>
+          <div>
+            <label for="locModalLngInput" class="block font-semibold text-slate-700 mb-1">ลองจิจูด (Longitude)</label>
+            <input type="number" step="any" id="locModalLngInput" placeholder="100.501800"
+                   class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-mono text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-500/30 focus:border-teal-500">
+          </div>
+        </div>
+
+        <!-- หมายเหตุทำเล -->
+        <div>
+          <label for="locModalAddressInput" class="block font-semibold text-slate-700 mb-1">หมายเหตุทำเล / ที่อยู่ (ไม่บังคับ)</label>
+          <input type="text" id="locModalAddressInput" placeholder="เช่น บางนา กม.8, นิคมอมตะซิตี้ ชลบุรี..."
+                 class="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-500/30 focus:border-teal-500">
+        </div>
+
+        <!-- รายการโครงการที่ปักหมุดแล้ว -->
+        <div class="pt-2 border-t border-slate-100">
+          <div class="font-semibold text-slate-700 mb-2">📌 โครงการที่ปักหมุดไว้แล้ว</div>
+          <div id="locModalPinnedList" class="space-y-1.5 max-h-40 overflow-y-auto pr-1"></div>
+        </div>
+      </div>
+
+      <div class="p-4 border-t border-slate-100 bg-slate-50/70 flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <button type="button" id="locModalDeleteBtn" onclick="deleteProjectLocationFromModal()"
+                class="hidden px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold transition-colors">
+          🗑️ ลบหมุดโครงการนี้
+        </button>
+        <div class="flex items-center gap-2 ml-auto">
+          <button type="button" onclick="closeProjectLocationModal()"
+                  class="px-4 py-2 rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-semibold transition-colors">
+            ปิด
+          </button>
+          <button type="button" onclick="saveProjectLocationFromModal()"
+                  class="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold shadow-xs transition-colors flex items-center gap-1.5">
+            <span>💾</span> <span>บันทึกพิกัด</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 9 Modular App Scripts (Updated Query Version ?v=25) -->
+  <script src="db.js?v=25"></script>
+  <script src="state.js?v=25"></script>
+  <script src="dealer.js?v=25"></script>
+  <script src="forecast.js?v=25"></script>
+  <script src="site-visit.js?v=25"></script>
+  <script src="sales-engine.js?v=25"></script>
+  <script src="map.js?v=25"></script>
+  <script src="pptx-export.js?v=25"></script>
+  <script src="html-slide-export.js?v=25"></script>
 
   <!-- PWA Service Worker Registration -->
   <script>

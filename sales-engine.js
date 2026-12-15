@@ -678,6 +678,9 @@ function applyMasterProjectFilter() {
   updateForecastProjectChart();
   updateForecastMatrix();
   renderPortfolioBubbleChart();
+  if (typeof renderProjectMap === 'function') {
+    renderProjectMap();
+  }
   renderInactiveTable();
   renderProjectTable();
 }
@@ -1806,6 +1809,13 @@ function ensureMergeAndBackupModalsExist() {
                 </div>
                 <span id="backupStatMergeRules" class="text-[11px] font-bold text-teal-700">กำลังตรวจ...</span>
               </label>
+              <label class="flex items-center justify-between p-2.5 rounded-xl bg-emerald-50/60 hover:bg-emerald-50 border border-emerald-200 cursor-pointer transition-colors">
+                <div class="flex items-center gap-2.5">
+                  <input type="checkbox" id="backupCatProjectLocations" class="backup-cat-checkbox rounded text-emerald-600 focus:ring-emerald-500 w-3.5 h-3.5">
+                  <span class="font-medium text-emerald-950">📍 พิกัดแผนที่โครงการ (Project Locations)</span>
+                </div>
+                <span id="backupStatProjectLocations" class="text-[11px] font-bold text-emerald-700">กำลังตรวจ...</span>
+              </label>
               <label class="flex items-center justify-between p-2.5 rounded-xl bg-purple-50/50 hover:bg-purple-50 border border-purple-200 cursor-pointer transition-colors">
                 <div class="flex items-center gap-2.5">
                   <input type="checkbox" id="backupCatApiKey" class="rounded text-purple-600 focus:ring-purple-500 w-3.5 h-3.5">
@@ -2804,6 +2814,7 @@ const BACKUP_CATEGORY_LABELS = {
   price: 'ตารางราคาต่อหน่วย (Price CSV)',
   site_visits: 'รายงานและรูปภาพ Site Visit',
   merge_rules: 'กฎการรวมข้อมูลโครงการ',
+  project_locations: 'พิกัดแผนที่โครงการ (Project Locations)',
   api_key: 'Gemini API Key'
 };
 
@@ -2840,6 +2851,9 @@ async function openBackupJsonModal() {
     const hasPrice = Boolean(priceRec && Array.isArray(priceRec.data) && priceRec.data.length > 0);
     const hasSiteVisits = Array.isArray(siteVisits) && siteVisits.length > 0;
     const hasMergeRules = Array.isArray(projectMergeRules) && projectMergeRules.length > 0;
+    const savedLocations = await dbGet('settings', 'project_locations');
+    const locCount = (savedLocations && typeof savedLocations === 'object') ? Object.keys(savedLocations).length : Object.keys(projectLocationsMap || {}).length;
+    const hasProjectLocations = locCount > 0;
     const hasApiKey = Boolean(savedKey || geminiApiKey);
 
     const setCatState = (cbId, statId, isAvailable, availableText, emptyText, defaultChecked) => {
@@ -2895,6 +2909,14 @@ async function openBackupJsonModal() {
       hasMergeRules
     );
     setCatState(
+      'backupCatProjectLocations',
+      'backupStatProjectLocations',
+      hasProjectLocations,
+      `${locCount} โครงการ`,
+      '0 โครงการ',
+      hasProjectLocations
+    );
+    setCatState(
       'backupCatApiKey',
       'backupStatApiKey',
       hasApiKey,
@@ -2920,6 +2942,7 @@ async function executeBackupJsonDownload() {
     if (document.getElementById('backupCatPrice')?.checked) selectedCategories.push('price');
     if (document.getElementById('backupCatSiteVisits')?.checked) selectedCategories.push('site_visits');
     if (document.getElementById('backupCatMergeRules')?.checked) selectedCategories.push('merge_rules');
+    if (document.getElementById('backupCatProjectLocations')?.checked) selectedCategories.push('project_locations');
     if (document.getElementById('backupCatApiKey')?.checked) selectedCategories.push('api_key');
 
     if (selectedCategories.length === 0) {
@@ -2935,6 +2958,7 @@ async function executeBackupJsonDownload() {
     const filteredSettings = settingsAll.filter(item => {
       if (!item || !item.key) return false;
       if (item.key === 'project_merge_rules') return selectedCategories.includes('merge_rules');
+      if (item.key === 'project_locations') return selectedCategories.includes('project_locations');
       if (item.key === 'gemini_api_key') return selectedCategories.includes('api_key');
       return false;
     });
@@ -3077,6 +3101,11 @@ async function handleRestoreJsonFile(file) {
         if (mergeItem) await dbSave('settings', mergeItem);
         else await dbDelete('settings', 'project_merge_rules');
       }
+      if (cats.has('project_locations')) {
+        const locItem = settingsList.find(s => s && s.key === 'project_locations');
+        if (locItem) await dbSave('settings', locItem);
+        else await dbDelete('settings', 'project_locations');
+      }
       if (cats.has('api_key')) {
         const keyItem = settingsList.find(s => s && s.key === 'gemini_api_key');
         if (keyItem) await dbSave('settings', keyItem);
@@ -3118,6 +3147,10 @@ async function handleRestoreJsonFile(file) {
     const savedMergeRules = await dbGet('settings', 'project_merge_rules');
     projectMergeRules = Array.isArray(savedMergeRules) ? savedMergeRules : [];
     updateActiveMergeBadge();
+
+    const savedLocations = await dbGet('settings', 'project_locations');
+    projectLocationsMap = (savedLocations && typeof savedLocations === 'object' && !Array.isArray(savedLocations)) ? savedLocations : {};
+    if (typeof renderProjectMap === 'function') renderProjectMap();
 
     await syncSiteVisitsWithMergeRules();
 
@@ -3265,6 +3298,11 @@ async function initializeSalesEngineApp() {
     if (Array.isArray(savedMergeRules)) {
       projectMergeRules = savedMergeRules;
       updateActiveMergeBadge();
+    }
+
+    const savedLocations = await dbGet('settings', 'project_locations');
+    if (savedLocations && typeof savedLocations === 'object' && !Array.isArray(savedLocations)) {
+      projectLocationsMap = savedLocations;
     }
 
     unitPrices = {};
@@ -3513,7 +3551,7 @@ async function initializeSalesEngineApp() {
     });
   });
 
-  const modals = ['geminiKeyModal', 'siteVisitModal', 'crossSellModal', 'projectModal', 'imageLightboxModal', 'editSiteVisitModal', 'mergeProjectsModal', 'backupJsonModal', 'weeklySelectExportModal'];
+  const modals = ['geminiKeyModal', 'siteVisitModal', 'crossSellModal', 'projectModal', 'imageLightboxModal', 'editSiteVisitModal', 'mergeProjectsModal', 'backupJsonModal', 'weeklySelectExportModal', 'projectLocationModal'];
   modals.forEach(mId => {
     const el = document.getElementById(mId);
     if (el) {
