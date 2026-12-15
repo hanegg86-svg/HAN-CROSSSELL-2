@@ -377,7 +377,10 @@ async function executeInteractiveHtmlSlideExport(mode = 'combined') {
     let visits = [...rawVisits];
 
     const chartsPayload = collectInteractiveChartsPayload();
-    const mapData = typeof buildProjectMapDataForExport === 'function' ? buildProjectMapDataForExport() : null;
+    if (statusText) statusText.textContent = 'กำลังจับภาพแผนที่และเตรียมข้อมูลสำหรับสไลด์ Offline...';
+    const mapData = typeof renderInteractiveMapSnapshotForHtmlExport === 'function'
+      ? await renderInteractiveMapSnapshotForHtmlExport()
+      : (typeof buildProjectMapDataForExport === 'function' ? buildProjectMapDataForExport() : null);
     const matrixData = typeof computeForecastMatrixForPptx === 'function' ? computeForecastMatrixForPptx() : null;
     const kpiStats = typeof computeKpiStatsForSelectedProjects === 'function' ? computeKpiStatsForSelectedProjects() : null;
 
@@ -550,8 +553,6 @@ function buildStandaloneInteractiveHtmlDocument(payload) {
   <title>${escapeHtml(payload.title)}</title>
   <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet">
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
   <style>
     :root {
       --navy-dark: #0b1120;
@@ -1076,14 +1077,140 @@ function buildStandaloneInteractiveHtmlDocument(payload) {
     .map-layer-btn:hover {
       background: #e2e8f0;
     }
-    .slide-leaflet-box {
+    .map-offline-grid {
       flex: 1;
-      min-height: 320px;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: minmax(0, 1.85fr) minmax(260px, 0.95fr);
+      gap: 12px;
+    }
+    @media (max-width: 900px) {
+      .map-offline-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+    .map-snapshot-viewport {
+      position: relative;
       width: 100%;
+      height: 100%;
+      min-height: 320px;
+      background: #e2e8f0;
       border-radius: 12px;
-      border: 1px solid #e2e8f0;
+      border: 1px solid #cbd5e1;
       overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .map-snapshot-canvas-box {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 1200 / 640;
+      max-height: 100%;
+      max-width: 100%;
+      overflow: hidden;
+    }
+    .map-snapshot-img {
+      width: 100%;
+      height: 100%;
+      object-fit: fill;
+      display: block;
+      user-select: none;
+      -webkit-user-drag: none;
+    }
+    .map-pin-btn {
+      position: absolute;
+      transform: translate(-50%, -50%);
+      border-radius: 999px;
+      border: 2.5px solid #ffffff;
+      box-shadow: 0 3px 10px rgba(15, 23, 42, 0.35);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: transform 0.16s ease, box-shadow 0.16s ease;
+      z-index: 5;
+      padding: 0;
+    }
+    .map-pin-btn:hover {
+      transform: translate(-50%, -50%) scale(1.22);
+      z-index: 15;
+    }
+    .map-pin-btn.active {
+      transform: translate(-50%, -50%) scale(1.32);
+      box-shadow: 0 0 0 5px rgba(79, 70, 229, 0.38), 0 6px 16px rgba(15, 23, 42, 0.45);
+      z-index: 20;
+    }
+    .map-pin-btn-dot {
+      width: 5px;
+      height: 5px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.92);
+      pointer-events: none;
+    }
+    .map-pin-label {
+      position: absolute;
+      bottom: calc(100% + 6px);
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(15, 23, 42, 0.9);
+      color: #ffffff;
+      font-size: 10px;
+      font-weight: 600;
+      padding: 2px 7px;
+      border-radius: 6px;
+      white-space: nowrap;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.15s ease;
+    }
+    .map-pin-btn:hover .map-pin-label,
+    .map-pin-btn.active .map-pin-label {
+      opacity: 1;
+    }
+    .map-inspector-panel {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      min-height: 0;
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 12px;
+      padding: 12px;
+      overflow-y: auto;
+    }
+    .map-proj-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      margin-top: 4px;
+      border-top: 1px solid #e2e8f0;
+      padding-top: 8px;
+    }
+    .map-proj-item-btn {
+      width: 100%;
+      text-align: left;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      padding: 6px 8px;
+      font-family: inherit;
+      font-size: 11px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      color: #1e293b;
+    }
+    .map-proj-item-btn:hover {
       background: #f1f5f9;
+    }
+    .map-proj-item-btn.active {
+      background: #eef2ff;
+      border-color: #6366f1;
+      color: #312e81;
+      font-weight: 700;
     }
   </style>
 </head>
@@ -1270,7 +1397,7 @@ function buildStandaloneInteractiveHtmlDocument(payload) {
                 <span class="slide-badge" style="background:#0f766e;">PROJECT MAP</span>
                 <div class="slide-title-group">
                   <div class="slide-title">แผนที่ตำแหน่งและสถานะโครงการ (\${esc(deckData.meta.projLabel)})</div>
-                  <div class="slide-subtitle">คลิกหมุดบนแผนที่เพื่อดูยอด Ropp / Actual / Gap และเปิดนำทาง Google Maps • ซูมและเลื่อนแผนที่ได้อิสระ</div>
+                  <div class="slide-subtitle">คลิกที่หมุดตำแหน่งบนภาพแผนที่ หรือรายชื่อโครงการด้านขวาเพื่อดูภาพหน้างานและ KPI (ใช้งานได้ 100% Offline)</div>
                 </div>
               </div>
             </div>
@@ -1283,13 +1410,21 @@ function buildStandaloneInteractiveHtmlDocument(payload) {
                     <span class="map-legend-item"><span class="map-legend-dot" style="background:#d97706;"></span> เร่งปิดการขาย (\${md.counts.push})</span>
                     <span class="map-legend-item"><span class="map-legend-dot" style="background:#e11d48;"></span> เฝ้าระวัง (\${md.counts.risk})</span>
                   </div>
-                  <button type="button" id="slideMapLayerBtn" class="map-layer-btn" onclick="toggleSlideMapLayer()">🛰️ สลับภาพดาวเทียม</button>
+                  \${md.satelliteImageDataUrl ? '<button type="button" id="slideMapLayerBtn" class="map-layer-btn" onclick="toggleSlideMapLayer()">🛰️ สลับภาพดาวเทียม (Offline)</button>' : ''}
                 </div>
-                <div id="interactiveSlideMap" class="slide-leaflet-box"></div>
+                <div class="map-offline-grid">
+                  <div class="map-snapshot-viewport">
+                    <div id="slideMapCanvasBox" class="map-snapshot-canvas-box">
+                      <img id="slideMapSnapshotImg" class="map-snapshot-img" src="\${md.streetImageDataUrl || ''}" alt="Project Location Map Snapshot">
+                      <div id="slideMapPinsOverlay"></div>
+                    </div>
+                  </div>
+                  <div id="slideMapInspector" class="map-inspector-panel"></div>
+                </div>
               </div>
             </div>
             <div class="slide-footer">
-              <span>PROJECT LOCATION MAP • Interactive Leaflet Map</span>
+              <span>PROJECT LOCATION MAP • Offline Interactive Snapshot</span>
               <span class="footer-page-num"></span>
             </div>
           </section>
@@ -1566,81 +1701,97 @@ function buildStandaloneInteractiveHtmlDocument(payload) {
     function nextSlide() { goToSlide(currentSlideIdx + 1); }
     function prevSlide() { goToSlide(currentSlideIdx - 1); }
 
-    let slideLeafletMap = null;
-    let slideMapTileLayer = null;
     let slideMapLayerMode = 'street';
+    let slideMapSelectedIdx = 0;
+    let slideMapInitialized = false;
 
     function toggleSlideMapLayer() {
-      if (!slideLeafletMap || typeof L === 'undefined') return;
+      if (!deckData.mapData) return;
       slideMapLayerMode = slideMapLayerMode === 'street' ? 'satellite' : 'street';
-      if (slideMapTileLayer) slideLeafletMap.removeLayer(slideMapTileLayer);
-      const url = slideMapLayerMode === 'satellite'
-        ? 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'
-        : 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}';
-      slideMapTileLayer = L.tileLayer(url, { maxZoom: 19 }).addTo(slideLeafletMap);
+      const imgEl = document.getElementById('slideMapSnapshotImg');
+      if (imgEl) {
+        imgEl.src = slideMapLayerMode === 'satellite'
+          ? (deckData.mapData.satelliteImageDataUrl || deckData.mapData.streetImageDataUrl || '')
+          : (deckData.mapData.streetImageDataUrl || '');
+      }
       const btn = document.getElementById('slideMapLayerBtn');
-      if (btn) btn.textContent = slideMapLayerMode === 'satellite' ? '🗺️ สลับแผนที่ถนน' : '🛰️ สลับภาพดาวเทียม';
+      if (btn) btn.textContent = slideMapLayerMode === 'satellite' ? '🗺️ สลับแผนที่ถนน (Offline)' : '🛰️ สลับภาพดาวเทียม (Offline)';
+    }
+
+    function selectSlideMapProject(idx) {
+      if (!deckData.mapData || !Array.isArray(deckData.mapData.points)) return;
+      const pts = deckData.mapData.points;
+      if (pts.length === 0) return;
+      slideMapSelectedIdx = Math.max(0, Math.min(idx, pts.length - 1));
+
+      document.querySelectorAll('.map-pin-btn').forEach(b => {
+        b.classList.toggle('active', Number(b.getAttribute('data-pin-idx')) === slideMapSelectedIdx);
+      });
+
+      const p = pts[slideMapSelectedIdx];
+      const unit = esc(deckData.mapData.unitSuffix || deckData.unitText || '');
+      const gmapsUrl = \`https://www.google.com/maps/search/?api=1&query=\${p.lat},\${p.lng}\`;
+      const previewHtml = p.previewPhotoUrl
+        ? \`<div style="width:100%; height:118px; border-radius:8px; overflow:hidden; background:#f1f5f9; border:1px solid #e2e8f0; cursor:pointer; position:relative;" onclick="openPhotoLightbox('\${p.previewPhotoUrl}', '\${esc(p.name)} \${p.previewPhotoDate ? '(' + esc(p.previewPhotoDate) + ')' : ''}')">
+             <img src="\${p.previewPhotoUrl}" style="width:100%; height:100%; object-fit:cover; display:block;" alt="Preview">
+             <div style="position:absolute; left:0; right:0; bottom:0; background:linear-gradient(transparent, rgba(15,23,42,0.78)); color:#fff; font-size:10px; padding:4px 8px; display:flex; justify-content:space-between;">
+               <span>📸 \${esc(p.previewPhotoDate || 'ภาพหน้างาน')}</span>
+               <span>🔍 คลิกขยาย</span>
+             </div>
+           </div>\`
+        : '';
+
+      const listHtml = pts.map((item, i) => \`
+        <button type="button" class="map-proj-item-btn \${i === slideMapSelectedIdx ? 'active' : ''}" onclick="selectSlideMapProject(\${i})">
+          <span style="display:flex; align-items:center; gap:6px; min-width:0;">
+            <span style="width:8px; height:8px; border-radius:999px; background:\${esc(item.color || '#0f766e')}; flex-shrink:0;"></span>
+            <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">\${esc(item.name)}</span>
+          </span>
+          <span style="font-size:10px; color:#64748b; flex-shrink:0;">\${Number(item.rate || 0).toFixed(0)}%</span>
+        </button>
+      \`).join('');
+
+      const inspector = document.getElementById('slideMapInspector');
+      if (inspector) {
+        inspector.innerHTML = \`
+          \${previewHtml}
+          <div>
+            <div style="font-size:13px; font-weight:700; color:#0f172a; line-height:1.3;">\${esc(p.name)}</div>
+            <div style="font-size:10px; color:#64748b; margin-top:2px;">รหัส: \${esc(p.id)} • <strong style="color:\${esc(p.color)};">\${esc(p.statusLabel)}</strong></div>
+            \${p.address ? \`<div style="font-size:10px; color:#475569; margin-top:3px;">📍 \${esc(p.address)}</div>\` : ''}
+          </div>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; background:#f8fafc; padding:8px; border-radius:8px; border:1px solid #e2e8f0; font-size:11px;">
+            <div><div style="font-size:9.5px; color:#64748b;">โอกาส (Ropp)</div><strong style="color:#2563eb;">\${fmtNum(p.ropp)}</strong></div>
+            <div><div style="font-size:9.5px; color:#64748b;">ยอดจริง</div><strong style="color:#059669;">\${fmtNum(p.act)}</strong></div>
+            <div><div style="font-size:9.5px; color:#64748b;">โอกาสคงเหลือ</div><strong style="color:#d97706;">\${fmtNum(p.gap)}</strong></div>
+            <div><div style="font-size:9.5px; color:#64748b;">% Realized (\${unit})</div><strong style="color:#4338ca;">\${Number(p.rate || 0).toFixed(1)}%</strong></div>
+          </div>
+          <a href="\${gmapsUrl}" target="_blank" rel="noopener noreferrer" style="display:inline-flex; align-items:center; justify-content:center; gap:6px; background:#0f766e; color:#fff; text-decoration:none; padding:6px 10px; border-radius:8px; font-size:11px; font-weight:600;">🧭 เปิดนำทาง Google Maps</a>
+          <div class="map-proj-list">
+            <div style="font-size:10px; font-weight:700; color:#64748b; margin-bottom:2px;">📌 เลือกโครงการบนแผนที่ (\${pts.length})</div>
+            \${listHtml}
+          </div>
+        \`;
+      }
     }
 
     function initOrResizeSlideMap() {
-      if (typeof L === 'undefined' || !deckData.mapData) return;
-      const el = document.getElementById('interactiveSlideMap');
-      if (!el) return;
-      if (slideLeafletMap) {
-        setTimeout(() => slideLeafletMap.invalidateSize(), 60);
-        return;
-      }
-      slideLeafletMap = L.map(el, { zoomControl: true }).setView([13.7563, 100.5018], 6);
-      slideMapTileLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
-        maxZoom: 19,
-        attribution: 'Tiles &copy; Esri — World Street Map'
-      }).addTo(slideLeafletMap);
-
-      const pts = deckData.mapData.points || [];
-      const unit = esc(deckData.mapData.unitSuffix || deckData.unitText || '');
-      const bounds = [];
-      pts.forEach(p => {
-        bounds.push([p.lat, p.lng]);
-        const marker = L.circleMarker([p.lat, p.lng], {
-          radius: Math.max(8, Math.min(20, p.radiusPx || 11)),
-          fillColor: p.color || '#0f766e',
-          color: '#ffffff',
-          weight: 2.5,
-          fillOpacity: 0.92
-        }).addTo(slideLeafletMap);
-
-        const gmapsUrl = \`https://www.google.com/maps/search/?api=1&query=\${p.lat},\${p.lng}\`;
-        const previewImgHtml = p.previewPhotoUrl
-          ? \`<div style="width:100%; height:96px; border-radius:8px; overflow:hidden; margin-bottom:6px; background:#f1f5f9; border:1px solid #e2e8f0; cursor:pointer;" onclick="openPhotoLightbox('\${p.previewPhotoUrl}', '\${esc(p.name)} \${p.previewPhotoDate ? '(' + esc(p.previewPhotoDate) + ')' : ''}')">
-               <img src="\${p.previewPhotoUrl}" style="width:100%; height:100%; object-fit:cover; display:block;" alt="Preview">
-             </div>\`
-          : '';
-        const popupHtml = \`
-          <div style="font-family:Prompt,sans-serif; min-width:220px; max-width:255px; font-size:12px;">
-            \${previewImgHtml}
-            <div style="font-weight:700; color:#0f172a; margin-bottom:2px;">\${esc(p.name)}</div>
-            <div style="font-size:10px; color:#64748b; margin-bottom:6px;">รหัส: \${esc(p.id)} • <span style="color:\${esc(p.color)}; font-weight:700;">\${esc(p.statusLabel)}</span></div>
-            \${p.address ? \`<div style="font-size:10px; color:#475569; margin-bottom:6px;">📍 \${esc(p.address)}</div>\` : ''}
-            <div style="display:grid; grid-template-columns:1fr 1fr; gap:4px; background:#f8fafc; padding:6px; border-radius:8px; margin-bottom:8px; font-size:11px;">
-              <div><span style="color:#64748b;">Ropp:</span> <strong>\${fmtNum(p.ropp)}</strong></div>
-              <div><span style="color:#64748b;">Actual:</span> <strong style="color:#059669;">\${fmtNum(p.act)}</strong></div>
-              <div><span style="color:#64748b;">Gap:</span> <strong style="color:#d97706;">\${fmtNum(p.gap)}</strong></div>
-              <div><span style="color:#64748b;">Realized:</span> <strong style="color:#4338ca;">\${Number(p.rate || 0).toFixed(1)}%</strong></div>
-            </div>
-            <div style="font-size:10px; color:#94a3b8; margin-bottom:6px;">หน่วย: \${unit}</div>
-            <a href="\${gmapsUrl}" target="_blank" rel="noopener noreferrer" style="display:inline-block; background:#0f766e; color:#fff; text-decoration:none; padding:4px 10px; border-radius:6px; font-size:11px; font-weight:600;">🧭 นำทาง Google Maps</a>
-          </div>
-        \`;
-        marker.bindPopup(popupHtml, { maxWidth: 270, autoPan: true, keepInView: true, autoPanPadding: [16, 16] });
-        marker.bindTooltip(esc(p.name), { direction: 'top', offset: [0, -8] });
-      });
-
-      if (bounds.length === 1) {
-        slideLeafletMap.setView(bounds[0], 13);
-      } else if (bounds.length > 1) {
-        slideLeafletMap.fitBounds(bounds, { padding: [40, 40], maxZoom: 13 });
-      }
-      setTimeout(() => slideLeafletMap.invalidateSize(), 100);
+      if (!deckData.mapData || !Array.isArray(deckData.mapData.points)) return;
+      if (slideMapInitialized) return;
+      slideMapInitialized = true;
+      const overlay = document.getElementById('slideMapPinsOverlay');
+      if (!overlay) return;
+      const pts = deckData.mapData.points;
+      overlay.innerHTML = pts.map((p, idx) => {
+        const size = Math.max(16, Math.min(28, (p.radiusPx || 12) + 6));
+        const x = typeof p.xPct === 'number' ? p.xPct : 50;
+        const y = typeof p.yPct === 'number' ? p.yPct : 50;
+        return \`<button type="button" class="map-pin-btn" data-pin-idx="\${idx}" onclick="selectSlideMapProject(\${idx})" style="left:\${x}%; top:\${y}%; width:\${size}px; height:\${size}px; background:\${esc(p.color || '#0f766e')};" title="\${esc(p.name)}">
+          <span class="map-pin-btn-dot"></span>
+          <span class="map-pin-label">\${esc(p.name)}</span>
+        </button>\`;
+      }).join('');
+      selectSlideMapProject(0);
     }
 
     function initOrResizeSlideChart(chartId) {

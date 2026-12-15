@@ -1252,6 +1252,158 @@ async function renderOffscreenMapPngForSelectedProjects() {
   };
 }
 
+
+/**
+ * จับภาพพื้นหลังแผนที่ (Street + Satellite) ฝังลงใน HTML Slides แบบ 100% Offline
+ * พร้อมคำนวณพิกัดร้อยละ (xPct, yPct) ของทุกหมุด เพื่อให้คลิกเลือกโครงการและดูรูป Preview ได้โดยไม่โดนบล็อก 403
+ */
+async function renderInteractiveMapSnapshotForHtmlExport() {
+  const mapData = buildProjectMapDataForExport();
+  if (!mapData || !mapData.points || mapData.points.length === 0) return null;
+
+  const W = 1200;
+  const H = 640;
+  const TILE_SIZE = 256;
+
+  const lonToWorldX = (lon, z) => ((lon + 180) / 360) * TILE_SIZE * Math.pow(2, z);
+  const latToWorldY = (lat, z) => {
+    const rad = (lat * Math.PI) / 180;
+    return ((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2) * TILE_SIZE * Math.pow(2, z);
+  };
+
+  let minLat = Infinity, maxLat = -Infinity, minLng = Infinity, maxLng = -Infinity;
+  mapData.points.forEach(pt => {
+    if (pt.lat < minLat) minLat = pt.lat;
+    if (pt.lat > maxLat) maxLat = pt.lat;
+    if (pt.lng < minLng) minLng = pt.lng;
+    if (pt.lng > maxLng) maxLng = pt.lng;
+  });
+
+  let zoom = 13;
+  if (mapData.points.length > 1) {
+    for (let z = 15; z >= 4; z--) {
+      const spanX = Math.abs(lonToWorldX(maxLng, z) - lonToWorldX(minLng, z));
+      const spanY = Math.abs(latToWorldY(minLat, z) - latToWorldY(maxLat, z));
+      if (spanX <= (W - 220) && spanY <= (H - 160)) {
+        zoom = z;
+        break;
+      }
+      zoom = z;
+    }
+  }
+
+  const centerWorldX = (lonToWorldX(minLng, zoom) + lonToWorldX(maxLng, zoom)) / 2;
+  const centerWorldY = (latToWorldY(minLat, zoom) + latToWorldY(maxLat, zoom)) / 2;
+  const originWorldX = centerWorldX - W / 2;
+  const originWorldY = centerWorldY - H / 2;
+
+  const minTileX = Math.floor(originWorldX / TILE_SIZE);
+  const maxTileX = Math.floor((originWorldX + W) / TILE_SIZE);
+  const minTileY = Math.floor(originWorldY / TILE_SIZE);
+  const maxTileY = Math.floor((originWorldY + H) / TILE_SIZE);
+  const maxTileIdx = Math.pow(2, zoom);
+
+  const renderLayerCanvas = async (tileUrlBuilder, attributionText) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#e2e8f0';
+    ctx.fillRect(0, 0, W, H);
+
+    const loadTile = (tx, ty) => new Promise((resolve) => {
+      if (ty < 0 || ty >= maxTileIdx) return resolve(null);
+      const wrappedX = ((tx % maxTileIdx) + maxTileIdx) % maxTileIdx;
+      const url = tileUrlBuilder(zoom, wrappedX, ty);
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      let done = false;
+      const timer = setTimeout(() => { if (!done) { done = true; resolve(null); } }, 4000);
+      img.onload = () => { if (!done) { done = true; clearTimeout(timer); resolve({ img, tx, ty }); } };
+      img.onerror = () => { if (!done) { done = true; clearTimeout(timer); resolve(null); } };
+      img.src = url;
+    });
+
+    const jobs = [];
+    for (let tx = minTileX; tx <= maxTileX; tx++) {
+      for (let ty = minTileY; ty <= maxTileY; ty++) {
+        jobs.push(loadTile(tx, ty));
+      }
+    }
+    const loaded = await Promise.all(jobs);
+    let okCount = 0;
+    loaded.forEach(item => {
+      if (!item || !item.img) return;
+      const dx = Math.round(item.tx * TILE_SIZE - originWorldX);
+      const dy = Math.round(item.ty * TILE_SIZE - originWorldY);
+      try {
+        ctx.drawImage(item.img, dx, dy, TILE_SIZE, TILE_SIZE);
+        okCount++;
+      } catch (_) {}
+    });
+
+    if (okCount === 0) {
+      // Fallback กรณีออฟไลน์ตอนกด Export
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(0, 0, W, H);
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = 1;
+      for (let x = 0; x <= W; x += 80) {
+        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
+      }
+      for (let y = 0; y <= H; y += 80) {
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+      }
+      ctx.fillStyle = '#64748b';
+      ctx.font = 'bold 14px Tahoma';
+      ctx.fillText('Offline Map Grid (ไม่สามารถโหลดพื้นหลังแผนที่ขณะส่งออก)', 24, 32);
+    } else if (attributionText) {
+      ctx.fillStyle = 'rgba(255,255,255,0.82)';
+      ctx.fillRect(W - 210, H - 22, 202, 16);
+      ctx.fillStyle = '#475569';
+      ctx.font = '10px Tahoma';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(attributionText, W - 204, H - 14);
+    }
+
+    try {
+      return canvas.toDataURL('image/jpeg', 0.84);
+    } catch (_) {
+      return '';
+    }
+  };
+
+  const [streetImageDataUrl, satelliteImageDataUrl] = await Promise.all([
+    renderLayerCanvas(
+      (z, x, y) => `https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/${z}/${y}/${x}`,
+      'Tiles © Esri — World Street Map'
+    ),
+    renderLayerCanvas(
+      (z, x, y) => `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`,
+      'Tiles © Esri — World Imagery'
+    )
+  ]);
+
+  const projectedPoints = mapData.points.map(pt => {
+    const px = lonToWorldX(pt.lng, zoom) - originWorldX;
+    const py = latToWorldY(pt.lat, zoom) - originWorldY;
+    return {
+      ...pt,
+      xPct: Number(Math.max(3, Math.min(97, (px / W) * 100)).toFixed(2)),
+      yPct: Number(Math.max(5, Math.min(95, (py / H) * 100)).toFixed(2))
+    };
+  });
+
+  return {
+    ...mapData,
+    width: W,
+    height: H,
+    streetImageDataUrl,
+    satelliteImageDataUrl,
+    points: projectedPoints
+  };
+}
+
 // Export functions to global window scope
 window.getProjectLocation = getProjectLocation;
 window.renderProjectMap = renderProjectMap;
@@ -1271,3 +1423,4 @@ window.saveProjectLocationFromModal = saveProjectLocationFromModal;
 window.deleteProjectLocationFromModal = deleteProjectLocationFromModal;
 window.buildProjectMapDataForExport = buildProjectMapDataForExport;
 window.renderOffscreenMapPngForSelectedProjects = renderOffscreenMapPngForSelectedProjects;
+window.renderInteractiveMapSnapshotForHtmlExport = renderInteractiveMapSnapshotForHtmlExport;
