@@ -210,10 +210,9 @@ function initProjectMapIfNeeded() {
   });
 
   projectMapTileLayers.street = L.tileLayer(
-    'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
+    'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
     {
-      attribution: '&copy; OpenStreetMap &copy; CARTO',
-      subdomains: 'abcd',
+      attribution: '&copy; OpenStreetMap contributors',
       maxZoom: 19
     }
   );
@@ -939,8 +938,7 @@ async function renderOffscreenMapPngForSelectedProjects() {
   const loadTileImage = (tx, ty) => new Promise((resolve) => {
     if (ty < 0 || ty >= maxTileIdx) return resolve(null);
     const wrappedX = ((tx % maxTileIdx) + maxTileIdx) % maxTileIdx;
-    const sub = ['a', 'b', 'c', 'd'][Math.abs(tx + ty) % 4];
-    const url = `https://${sub}.basemaps.cartocdn.com/rastertiles/voyager/${zoom}/${wrappedX}/${ty}.png`;
+    const url = `https://tile.openstreetmap.org/${zoom}/${wrappedX}/${ty}.png`;
 
     const img = new Image();
     img.crossOrigin = 'anonymous';
@@ -1109,7 +1107,7 @@ async function renderOffscreenMapPngForSelectedProjects() {
   ctx.fillStyle = '#64748b';
   ctx.font = '10px Tahoma';
   ctx.textBaseline = 'middle';
-  ctx.fillText('© OpenStreetMap • © CARTO', W - 200, H - 15);
+  ctx.fillText('© OpenStreetMap contributors', W - 200, H - 15);
   ctx.restore();
 
   let dataUrl = '';

@@ -1576,7 +1576,7 @@ function buildStandaloneInteractiveHtmlDocument(payload) {
       if (slideMapTileLayer) slideLeafletMap.removeLayer(slideMapTileLayer);
       const url = slideMapLayerMode === 'satellite'
         ? 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'
-        : 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png';
+        : 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
       slideMapTileLayer = L.tileLayer(url, { maxZoom: 19 }).addTo(slideLeafletMap);
       const btn = document.getElementById('slideMapLayerBtn');
       if (btn) btn.textContent = slideMapLayerMode === 'satellite' ? '🗺️ สลับแผนที่ถนน' : '🛰️ สลับภาพดาวเทียม';
@@ -1591,9 +1591,9 @@ function buildStandaloneInteractiveHtmlDocument(payload) {
         return;
       }
       slideLeafletMap = L.map(el, { zoomControl: true }).setView([13.7563, 100.5018], 6);
-      slideMapTileLayer = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+      slideMapTileLayer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
         maxZoom: 19,
-        attribution: '&copy; OpenStreetMap &copy; CARTO'
+        attribution: '&copy; OpenStreetMap contributors'
       }).addTo(slideLeafletMap);
 
       const pts = deckData.mapData.points || [];
