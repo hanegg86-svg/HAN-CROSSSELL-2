@@ -388,9 +388,9 @@
                         class="map-status-filter-btn px-2 py-1 rounded-lg font-medium text-slate-600 hover:bg-slate-200/70 transition-colors">
                   🟠 เร่งปิด
                 </button>
-                <button type="button" data-map-status="risk" onclick="setProjectMapStatusFilter('risk')"
+                <button type="button" data-map-status="monitor" onclick="setProjectMapStatusFilter('monitor')"
                         class="map-status-filter-btn px-2 py-1 rounded-lg font-medium text-slate-600 hover:bg-slate-200/70 transition-colors">
-                  🔴 เสี่ยง
+                  🔵 ทั่วไป
                 </button>
               </div>
 
@@ -424,7 +424,7 @@
           <div id="mapPeriodFilterBar" class="px-4 sm:px-5 py-2 bg-slate-50/80 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
             <div class="flex flex-wrap items-center gap-2">
               <span class="font-semibold text-slate-600 flex items-center gap-1">
-                <span>📅</span> <span>ช่วงเวลาเฉพาะแผนที่:</span>
+                <span>📅</span> <span>ช่วงเวลาแผนที่ &amp; พอร์ต (Portfolio):</span>
               </span>
               <select id="mapStartMonthSelect" onchange="handleMapMonthRangeChange()"
                       class="bg-white border border-slate-200 rounded-lg px-2 py-1 text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-teal-500/30 focus:border-teal-500">
@@ -441,7 +441,7 @@
               </button>
             </div>
             <span class="text-[11px] text-slate-400">
-              แยกอิสระจากตัวกรองช่วงเวลาหลัก • แสดงยอดและสินค้าที่มียอด Actual ตามช่วงนี้
+              ซิงก์ตรงกับกราฟแผนผังพอร์ต (แยกอิสระจากช่วงเวลารวมด้านบน)
             </span>
           </div>
 
@@ -492,9 +492,9 @@
           <!-- Legend ด้านล่างแผนที่ -->
           <div class="px-4 py-2.5 bg-slate-50/80 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
             <div class="flex flex-wrap items-center gap-3">
-              <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-emerald-600 inline-block"></span> ผลงานดี (≥50%)</span>
-              <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-amber-500 inline-block"></span> เร่งปิดการขาย (&lt;50%)</span>
-              <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-rose-600 inline-block"></span> เฝ้าระวัง (หยุดซื้อ / 0%)</span>
+              <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-emerald-600 inline-block"></span> ผลงานดี / ขยายผล (Realized ≥ 50%)</span>
+              <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-amber-500 inline-block"></span> เร่งปิดการขาย (Ropp สูง • &lt;50%)</span>
+              <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-indigo-600 inline-block"></span> ติดตามทั่วไป</span>
             </div>
             <div class="text-[11px] text-slate-400">
               💡 พิกัดถูกบันทึกอัตโนมัติในเครื่องและรวมใน Backup JSON
@@ -508,6 +508,7 @@
             <div>
               <h2 class="text-base font-bold text-slate-900 flex items-center gap-1.5">
                 <span>🎯</span> แผนผังพอร์ตโครงการ (Portfolio Quadrant: จำนวนกลุ่มสินค้าที่ซื้อ vs % Realized)
+                <span id="portfolioPeriodBadge" class="text-[11px] font-semibold bg-teal-50 text-teal-700 border border-teal-200 px-2 py-0.5 rounded-full">📅 ทุกเดือน</span>
               </h2>
               <p class="text-xs text-slate-400 mt-0.5">
                 แกน X = จำนวนกลุ่มสินค้าที่ซื้อจริง • แกน Y = อัตราความสำเร็จ (% Realized) • ขนาดฟอง = มูลค่าโอกาส (Ropp) (คลิกที่ฟองเพื่อดูรายละเอียดสินค้า)
@@ -2032,10 +2033,10 @@
   <script src="dealer.js?v=25"></script>
   <script src="forecast.js?v=25"></script>
   <script src="site-visit.js?v=25"></script>
-  <script src="sales-engine.js?v=25"></script>
-  <script src="map.js?v=31"></script>
+  <script src="sales-engine.js?v=32"></script>
+  <script src="map.js?v=32"></script>
   <script src="pptx-export.js?v=25"></script>
-  <script src="html-slide-export.js?v=31"></script>
+  <script src="html-slide-export.js?v=32"></script>
 
   <!-- PWA Service Worker Registration -->
   <script>

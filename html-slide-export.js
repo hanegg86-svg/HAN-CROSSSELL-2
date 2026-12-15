@@ -1409,9 +1409,9 @@ function buildStandaloneInteractiveHtmlDocument(payload) {
               <div class="map-slide-wrap">
                 <div class="map-slide-toolbar">
                   <div class="map-legend-group">
-                    <span class="map-legend-item"><span class="map-legend-dot" style="background:#059669;"></span> ผลงานดี (\${md.counts.star})</span>
-                    <span class="map-legend-item"><span class="map-legend-dot" style="background:#d97706;"></span> เร่งปิดการขาย (\${md.counts.push})</span>
-                    <span class="map-legend-item"><span class="map-legend-dot" style="background:#e11d48;"></span> เฝ้าระวัง (\${md.counts.risk})</span>
+                    <span class="map-legend-item"><span class="map-legend-dot" style="background:#059669;"></span> ผลงานดี / ขยายผล (\${md.counts.star || 0})</span>
+                    <span class="map-legend-item"><span class="map-legend-dot" style="background:#d97706;"></span> เร่งปิดการขาย (\${md.counts.push || 0})</span>
+                    <span class="map-legend-item"><span class="map-legend-dot" style="background:#4f46e5;"></span> ติดตามทั่วไป (\${md.counts.monitor ?? md.counts.risk ?? 0})</span>
                   </div>
                   \${md.satelliteImageDataUrl ? '<button type="button" id="slideMapLayerBtn" class="map-layer-btn" onclick="toggleSlideMapLayer()">🛰️ สลับภาพดาวเทียม (Offline)</button>' : ''}
                 </div>

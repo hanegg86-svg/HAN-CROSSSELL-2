@@ -765,33 +765,63 @@ function renderPortfolioBubbleChart() {
   const canvas = document.getElementById('portfolioBubbleChart');
   if (!canvas || typeof Chart === 'undefined') return;
 
-  const filtered = (projectList || []).filter(p => {
+  // เชื่อมช่วงเวลาของกราฟ Portfolio ให้ตรงกับตัวกรองช่วงเวลาของแผนที่ (แยกอิสระจากช่วงเวลารวมด้านบน)
+  const mapRange = typeof getEffectiveMapMonthRange === 'function' ? getEffectiveMapMonthRange() : null;
+  const periodBadgeEl = document.getElementById('portfolioPeriodBadge');
+  if (periodBadgeEl && mapRange) {
+    periodBadgeEl.textContent = `📅 ${mapRange.label}`;
+  }
+
+  const baseList = (Array.isArray(allProjectListGlobal) && allProjectListGlobal.length > 0) ? allProjectListGlobal : (projectList || []);
+  const enrichedForPortfolio = baseList.map(p => {
+    if (typeof computeProjectMapMetricsForRange === 'function') {
+      const mk = computeProjectMapMetricsForRange(p.id, p.name, p.key);
+      return {
+        ...p,
+        _pRopp: mk.ropp || 0,
+        _pAct: mk.act || 0,
+        _pGap: mk.gap || 0,
+        _pRate: mk.rate || 0,
+        _pProdCount: Array.isArray(mk.actualProducts) ? mk.actualProducts.length : 0
+      };
+    }
+    return {
+      ...p,
+      _pRopp: p.totalRopp || 0,
+      _pAct: p.totalAct || 0,
+      _pGap: p.remainingGap || 0,
+      _pRate: p.rate || 0,
+      _pProdCount: p.boughtProducts ? p.boughtProducts.length : 0
+    };
+  });
+
+  const filtered = enrichedForPortfolio.filter(p => {
     if (selectedMasterProject !== 'all') {
       const matchProj = p.id === selectedMasterProject || p.name === selectedMasterProject || p.key === selectedMasterProject;
       if (!matchProj) return false;
     }
-    return (p.totalRopp > 0 || p.totalAct > 0);
+    return (p._pRopp > 0 || p._pAct > 0);
   });
 
   const topPortfolio = [...filtered]
-    .sort((a, b) => (b.totalRopp + b.totalAct) - (a.totalRopp + a.totalAct))
+    .sort((a, b) => (b._pRopp + b._pAct) - (a._pRopp + a._pAct))
     .slice(0, 35);
 
   const unitSuffix = getUnitSuffix();
   const avgRopp = topPortfolio.length > 0
-    ? topPortfolio.reduce((s, p) => s + (p.totalRopp || 0), 0) / topPortfolio.length
+    ? topPortfolio.reduce((s, p) => s + (p._pRopp || 0), 0) / topPortfolio.length
     : 0;
-  const maxRopp = topPortfolio.reduce((m, p) => Math.max(m, p.totalRopp || 0), 0);
-  const maxProdCount = topPortfolio.reduce((m, p) => Math.max(m, p.boughtProducts ? p.boughtProducts.length : 0), 0);
+  const maxRopp = topPortfolio.reduce((m, p) => Math.max(m, p._pRopp || 0), 0);
+  const maxProdCount = topPortfolio.reduce((m, p) => Math.max(m, p._pProdCount || 0), 0);
 
   const starPoints = [];
   const pushPoints = [];
   const monitorPoints = [];
 
   topPortfolio.forEach(p => {
-    const prodCount = p.boughtProducts ? p.boughtProducts.length : 0;
-    const roppVal = p.totalRopp || 0;
-    const cappedRate = Math.min(150, Number((p.rate || 0).toFixed(1)));
+    const prodCount = p._pProdCount || 0;
+    const roppVal = p._pRopp || 0;
+    const cappedRate = Math.min(150, Number((p._pRate || 0).toFixed(1)));
     const bubbleRadius = maxRopp > 0
       ? Math.max(6, Math.min(26, 6 + Math.sqrt(roppVal / maxRopp) * 20))
       : 8;
@@ -801,18 +831,18 @@ function renderPortfolioBubbleChart() {
       y: cappedRate,
       r: Number(bubbleRadius.toFixed(1)),
       meta: {
-        key: p.id || p.name,
+        key: p.key || p.id || p.name,
         name: p.name,
         id: p.id,
         ropp: roppVal,
-        act: p.totalAct,
-        gap: p.remainingGap,
-        rate: p.rate,
+        act: p._pAct,
+        gap: p._pGap,
+        rate: p._pRate,
         prodCount: prodCount
       }
     };
 
-    if (p.rate >= 50) {
+    if (p._pRate >= 50) {
       starPoints.push(bubblePoint);
     } else if (roppVal >= avgRopp) {
       pushPoints.push(bubblePoint);

@@ -153,31 +153,21 @@ function getLatestSiteVisitRiskForProject(projId, projName) {
 function classifyProjectMapStatus(proj, avgRopp, miniKpi) {
   const ropp = miniKpi ? miniKpi.ropp : (proj.totalRopp || 0);
   const rate = miniKpi ? miniKpi.rate : (proj.rate || 0);
-  const inactiveCount = miniKpi ? (miniKpi.inactiveCount || 0) : 0;
-  const siteRisk = getLatestSiteVisitRiskForProject(proj.id, proj.name);
 
-  if (inactiveCount > 0 || siteRisk === 'High') {
-    return {
-      code: 'risk',
-      label: 'เฝ้าระวัง / ความเสี่ยงสูง',
-      color: '#e11d48',
-      bgSoft: '#fff1f2',
-      textColor: '#be123c'
-    };
-  }
+  // ใช้เกณฑ์และสีเดียวกับกราฟแผนผังพอร์ตโครงการ (Portfolio Quadrant) 100%
   if (rate >= 50) {
     return {
       code: 'star',
-      label: 'ผลงานดี (Realized ≥ 50%)',
+      label: 'ผลงานดี / ขยายผล (Realized ≥ 50%)',
       color: '#059669',
       bgSoft: '#ecfdf5',
       textColor: '#047857'
     };
   }
-  if (ropp >= avgRopp && ropp > 0) {
+  if (ropp >= avgRopp) {
     return {
       code: 'push',
-      label: 'เป้าหมายเร่งปิดการขาย',
+      label: 'เป้าหมายเร่งปิดการขาย (Ropp สูง)',
       color: '#d97706',
       bgSoft: '#fffbeb',
       textColor: '#b45309'
@@ -501,8 +491,8 @@ function getEffectiveMapMonthRange() {
     const tmp = s; s = e; e = tmp;
   }
   const isFullRange = (s === 0 && e === total - 1);
-  const sLabel = allMonthHeadersGlobal[s]?.label || '';
-  const eLabel = allMonthHeadersGlobal[e]?.label || '';
+  const sLabel = allMonthHeadersGlobal[s]?.monthYear || allMonthHeadersGlobal[s]?.label || '';
+  const eLabel = allMonthHeadersGlobal[e]?.monthYear || allMonthHeadersGlobal[e]?.label || '';
   const label = isFullRange
     ? (sLabel && eLabel ? `ทุกเดือน (${sLabel} - ${eLabel})` : 'ทุกเดือน')
     : (sLabel === eLabel ? sLabel : `${sLabel} - ${eLabel}`);
@@ -523,7 +513,7 @@ function populateMapMonthSelects() {
 
   const { startIdx, endIdx } = getEffectiveMapMonthRange();
   const optionsHtml = headers.map((m, idx) =>
-    `<option value="${idx}">${escapeHtml(m.label || `เดือน ${idx + 1}`)}</option>`
+    `<option value="${idx}">${escapeHtml(m.monthYear || m.label || `เดือน ${idx + 1}`)}</option>`
   ).join('');
 
   sEl.innerHTML = optionsHtml;
@@ -548,6 +538,9 @@ function handleMapMonthRangeChange() {
   selectedMapStartMonthIdx = s;
   selectedMapEndMonthIdx = e;
   renderProjectMap();
+  if (typeof renderPortfolioBubbleChart === 'function') {
+    renderPortfolioBubbleChart();
+  }
 }
 
 function resetMapMonthRange() {
@@ -555,6 +548,9 @@ function resetMapMonthRange() {
   selectedMapEndMonthIdx = null;
   populateMapMonthSelects();
   renderProjectMap();
+  if (typeof renderPortfolioBubbleChart === 'function') {
+    renderPortfolioBubbleChart();
+  }
 }
 
 function isDealerItemInMapMonthRange(item) {
@@ -722,10 +718,21 @@ function renderProjectMap() {
   const unitSuffix = getUnitSuffix();
   const searchTerm = (document.getElementById('mapProjectSearchInput')?.value || '').toLowerCase().trim();
 
-  const avgRopp = allProjects.length > 0
-    ? allProjects.reduce((sum, p) => sum + (p.totalRopp || 0), 0) / allProjects.length
+  // คำนวณยอดของทุกโครงการตามช่วงเวลาแผนที่ & Portfolio ก่อน เพื่อหา avgRopp / maxRopp เกณฑ์เดียวกับกราฟ Portfolio 100%
+  const metricsByProjKey = new Map();
+  const activeForAvg = [];
+  allProjects.forEach(p => {
+    const mk = computeProjectMapMetricsForRange(p.id, p.name, p.key);
+    metricsByProjKey.set(p.key, mk);
+    if ((mk.ropp || 0) > 0 || (mk.act || 0) > 0) {
+      activeForAvg.push(mk);
+    }
+  });
+  const topForAvg = activeForAvg.sort((a, b) => (b.ropp + b.act) - (a.ropp + a.act)).slice(0, 35);
+  const avgRopp = topForAvg.length > 0
+    ? topForAvg.reduce((sum, mk) => sum + (mk.ropp || 0), 0) / topForAvg.length
     : 0;
-  const maxRopp = allProjects.reduce((m, p) => Math.max(m, p.totalRopp || 0), 0);
+  const maxRopp = topForAvg.reduce((m, mk) => Math.max(m, mk.ropp || 0), 0);
 
   let totalPinnedCount = 0;
   const enrichedPinned = [];
@@ -735,7 +742,7 @@ function renderProjectMap() {
     if (!loc || typeof loc.lat !== 'number' || typeof loc.lng !== 'number') return;
     totalPinnedCount++;
 
-    const miniKpi = computeProjectMapMetricsForRange(p.id, p.name, p.key);
+    const miniKpi = metricsByProjKey.get(p.key) || computeProjectMapMetricsForRange(p.id, p.name, p.key);
 
     const status = classifyProjectMapStatus(p, avgRopp, miniKpi);
 
@@ -848,7 +855,7 @@ function renderProjectMap() {
           <div class="flex items-start justify-between gap-1.5">
             <div class="font-bold text-slate-900 leading-snug">${escapeHtml(p.name)}</div>
             <span class="shrink-0 text-[9px] font-bold px-1.5 py-0.5 rounded-full" style="background:${status.bgSoft};color:${status.textColor};">
-              ${escapeHtml(status.code === 'risk' ? 'เสี่ยง' : status.code === 'star' ? 'ผลงานดี' : status.code === 'push' ? 'เร่งปิด' : 'ทั่วไป')}
+              ${escapeHtml(status.code === 'star' ? 'ผลงานดี' : status.code === 'push' ? 'เร่งปิดการขาย' : 'ติดตามทั่วไป')}
             </span>
           </div>
           <div class="flex items-center justify-between gap-1 text-[10px] mt-0.5">
@@ -1223,28 +1230,36 @@ function buildProjectMapDataForExport(visitsPoolOverride = null) {
       : true
   );
 
-  const avgRopp = selectedProjects.length > 0
-    ? selectedProjects.reduce((s, p) => s + (p.totalRopp || 0), 0) / selectedProjects.length
+  const mapRangeInfo = getEffectiveMapMonthRange();
+  const exportMetricsMap = new Map();
+  const exportActive = [];
+  selectedProjects.forEach(p => {
+    const mk = computeProjectMapMetricsForRange(p.id, p.name, p.key);
+    exportMetricsMap.set(p.key, mk);
+    if ((mk.ropp || 0) > 0 || (mk.act || 0) > 0) exportActive.push(mk);
+  });
+  const topExportActive = exportActive.sort((a, b) => (b.ropp + b.act) - (a.ropp + a.act)).slice(0, 35);
+  const avgRopp = topExportActive.length > 0
+    ? topExportActive.reduce((s, mk) => s + (mk.ropp || 0), 0) / topExportActive.length
     : 0;
-  const maxRopp = selectedProjects.reduce((m, p) => Math.max(m, p.totalRopp || 0), 0);
+  const maxRopp = topExportActive.reduce((m, mk) => Math.max(m, mk.ropp || 0), 0);
 
   const points = [];
   let countStar = 0;
   let countPush = 0;
-  let countRisk = 0;
+  let countMonitor = 0;
   let totalGap = 0;
 
-  const mapRangeInfo = getEffectiveMapMonthRange();
   selectedProjects.forEach(p => {
     const loc = getProjectLocation(p.id, p.name, p.key);
     if (!loc || typeof loc.lat !== 'number' || typeof loc.lng !== 'number') return;
 
-    const miniKpi = computeProjectMapMetricsForRange(p.id, p.name, p.key);
+    const miniKpi = exportMetricsMap.get(p.key) || computeProjectMapMetricsForRange(p.id, p.name, p.key);
 
     const status = classifyProjectMapStatus(p, avgRopp, miniKpi);
     if (status.code === 'star') countStar++;
     else if (status.code === 'push') countPush++;
-    else if (status.code === 'risk') countRisk++;
+    else countMonitor++;
     totalGap += (miniKpi.gap || 0);
 
     const radiusPx = maxRopp > 0
@@ -1278,14 +1293,14 @@ function buildProjectMapDataForExport(visitsPoolOverride = null) {
 
   if (points.length === 0) return null;
 
-  const insightText = `ช่วงเวลาแผนที่: ${mapRangeInfo.label}  |  ปักหมุด ${points.length}/${selectedProjects.length} โครงการ (ดี ${countStar} • เร่งปิด ${countPush} • เฝ้าระวัง ${countRisk})  |  โอกาสคงเหลือรวม ${formatNumber(totalGap)} ${unitSuffix}`;
+  const insightText = `ช่วงเวลาแผนที่ & พอร์ต: ${mapRangeInfo.label}  |  ปักหมุด ${points.length}/${selectedProjects.length} โครงการ (ผลงานดี ${countStar} • เร่งปิด ${countPush} • ติดตามทั่วไป ${countMonitor})  |  โอกาสคงเหลือรวม ${formatNumber(totalGap)} ${unitSuffix}`;
 
   return {
     unitSuffix,
     periodLabel: mapRangeInfo.label,
     totalSelectedCount: selectedProjects.length,
     pinnedCount: points.length,
-    counts: { star: countStar, push: countPush, risk: countRisk },
+    counts: { star: countStar, push: countPush, monitor: countMonitor, risk: countMonitor },
     totalGap,
     insightText,
     points
@@ -1486,12 +1501,11 @@ async function renderOffscreenMapPngForSelectedProjects() {
 
   // วาด Legend มุมล่างซ้าย
   const legendItems = [
-    { color: '#059669', label: 'ผลงานดี (≥50%)' },
-    { color: '#d97706', label: 'เร่งปิดการขาย' },
-    { color: '#e11d48', label: 'เฝ้าระวัง/เสี่ยง' },
+    { color: '#059669', label: 'ผลงานดี / ขยายผล (≥50%)' },
+    { color: '#d97706', label: 'เร่งปิดการขาย (Ropp สูง)' },
     { color: '#4f46e5', label: 'ติดตามทั่วไป' }
   ];
-  const legW = 470;
+  const legW = 500;
   const legH = 34;
   ctx.save();
   ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
@@ -1731,3 +1745,5 @@ window.renderInteractiveMapSnapshotForHtmlExport = renderInteractiveMapSnapshotF
 window.handleMapMonthRangeChange = handleMapMonthRangeChange;
 window.resetMapMonthRange = resetMapMonthRange;
 window.populateMapMonthSelects = populateMapMonthSelects;
+window.getEffectiveMapMonthRange = getEffectiveMapMonthRange;
+window.computeProjectMapMetricsForRange = computeProjectMapMetricsForRange;
