@@ -269,14 +269,119 @@ function setProjectMapStatusFilter(statusCode) {
   renderProjectMap();
 }
 
+
+/**
+ * ดึงภาพ Preview หน้างานล่าสุดของโครงการ (ให้สิทธิ์รูปปก isCover ก่อน ถ้าไม่มีใช้รูปล่าสุด)
+ */
+function getLatestSiteVisitPreviewForProject(projectId, projectName, projectKey) {
+  if (typeof siteVisitLogsGlobal === 'undefined' || !Array.isArray(siteVisitLogsGlobal) || siteVisitLogsGlobal.length === 0) {
+    return null;
+  }
+
+  const normId = String(projectId || '').trim().toLowerCase();
+  const normName = String(projectName || '').trim().toLowerCase();
+  const normKey = String(projectKey || '').trim().toLowerCase();
+
+  const matchingVisits = siteVisitLogsGlobal.filter(v => {
+    if (!v) return false;
+    const vId = String(v.projectId || '').trim().toLowerCase();
+    const vName = String(v.projectName || '').trim().toLowerCase();
+    const vKey = String(v.projectKey || '').trim().toLowerCase();
+    if (normKey && vKey && vKey === normKey) return true;
+    if (normId && vId && vId === normId) return true;
+    if (normName && vName && vName === normName) return true;
+    return false;
+  });
+
+  if (matchingVisits.length === 0) return null;
+
+  // เรียงจากวันที่ล่าสุดก่อน
+  matchingVisits.sort((a, b) => {
+    const da = String(a.visitDate || a.createdAt || '');
+    const db = String(b.visitDate || b.createdAt || '');
+    if (db !== da) return db.localeCompare(da);
+    return (Number(b.id) || 0) - (Number(a.id) || 0);
+  });
+
+  let totalPhotos = 0;
+  let coverPick = null;
+  let latestPick = null;
+
+  for (const visit of matchingVisits) {
+    const imgs = (Array.isArray(visit.images) && visit.images.length > 0)
+      ? visit.images
+      : (visit.imageData ? [{ base64Data: visit.imageData, mimeType: visit.mimeType || 'image/jpeg', isCover: true }] : []);
+
+    imgs.forEach((imgObj, idx) => {
+      if (!imgObj || !imgObj.base64Data) return;
+      totalPhotos++;
+      const cleanB64 = String(imgObj.base64Data).replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, '');
+      const mime = imgObj.mimeType || 'image/jpeg';
+      const candidate = {
+        visitId: visit.id,
+        photoIdx: idx,
+        mimeType: mime,
+        dataUrl: `data:${mime};base64,${cleanB64}`,
+        visitDate: visit.visitDate || '',
+        isCover: Boolean(imgObj.isCover)
+      };
+      if (!latestPick) latestPick = candidate;
+      if (!coverPick && candidate.isCover) coverPick = candidate;
+    });
+  }
+
+  const chosen = coverPick || latestPick;
+  if (!chosen) return null;
+  return {
+    ...chosen,
+    totalPhotos
+  };
+}
+
+/**
+ * เลื่อนแผนที่ให้หมุดอยู่ช่วงล่างของกรอบ เพื่อให้ Popup + ภาพ Preview แสดงครบไม่หลุดขอบบน
+ */
+function focusMarkerAndOpenPopup(marker, shouldZoom = true) {
+  if (!projectMapInstance || !marker) return;
+  try {
+    projectMapInstance.stop();
+    const targetLatLng = marker.getLatLng();
+    const targetZoom = shouldZoom ? Math.max(projectMapInstance.getZoom(), 13) : projectMapInstance.getZoom();
+
+    // เลื่อนจุดศูนย์กลางแผนที่ขึ้นด้านบน ~115px เพื่อเว้นที่ว่างให้ Popup ด้านบนหมุดไม่โดนตัดขอบ
+    const mapSize = projectMapInstance.getSize();
+    const verticalOffsetPx = Math.min(135, Math.max(85, Math.round((mapSize.y || 400) * 0.28)));
+    const projected = projectMapInstance.project(targetLatLng, targetZoom);
+    const offsetCenter = projectMapInstance.unproject(
+      L.point(projected.x, projected.y - verticalOffsetPx),
+      targetZoom
+    );
+
+    let opened = false;
+    const openOnce = () => {
+      if (opened) return;
+      opened = true;
+      try {
+        marker.openPopup();
+      } catch (_) {}
+    };
+
+    projectMapInstance.once('moveend', openOnce);
+    projectMapInstance.setView(offsetCenter, targetZoom, { animate: true, duration: 0.45 });
+    setTimeout(openOnce, 520);
+  } catch (_) {
+    try { marker.openPopup(); } catch (__) {}
+  }
+}
+
 function selectProjectFromMap(projectKey) {
   if (!projectKey) return;
   const masterSelect = document.getElementById('masterProjectSelect');
 
   if (selectedMasterProject === projectKey) {
-    // หากคลิกซ้ำโครงการที่เลือกอยู่แล้ว ให้เปิด Popup ไว้ตามเดิม
+    // หากคลิกซ้ำโครงการที่เลือกอยู่แล้ว ให้จัดตำแหน่งให้ Popup ไม่หลุดขอบแล้วเปิด
     const marker = projectMapRenderedMarkersByKey[projectKey];
-    if (marker) marker.openPopup();
+    if (marker) focusMarkerAndOpenPopup(marker, false);
     return;
   }
 
@@ -321,13 +426,14 @@ function fitMapToAllMarkers() {
 }
 
 function resizeProjectMap() {
-  if (projectMapInstance) {
+  if (!projectMapInstance) return;
+  [60, 220, 420].forEach(delay => {
     setTimeout(() => {
       try {
-        projectMapInstance.invalidateSize();
+        projectMapInstance.invalidateSize({ animate: false });
       } catch (_) {}
-    }, 80);
-  }
+    }, delay);
+  });
 }
 
 function renderProjectMap() {
@@ -448,8 +554,20 @@ function renderProjectMap() {
       ? `<div class="text-[10px] text-slate-400 mt-0.5 truncate" title="${escapeHtml(loc.address)}">📍 ${escapeHtml(loc.address)}</div>`
       : '';
 
+    const previewPhoto = getLatestSiteVisitPreviewForProject(p.id, p.name, p.key);
+    const previewPhotoHtml = previewPhoto
+      ? `<div class="relative w-full h-[104px] rounded-lg overflow-hidden bg-slate-100 border border-slate-200/80 cursor-pointer group" onclick="if(typeof openImageLightboxByIndex==='function'){openImageLightboxByIndex(${Number(previewPhoto.visitId)}, ${Number(previewPhoto.photoIdx)});}">
+           <img src="${previewPhoto.dataUrl}" alt="ภาพหน้างาน ${escapeHtml(p.name)}" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200">
+           <div class="absolute inset-x-0 bottom-0 bg-gradient-to-t from-slate-900/75 via-slate-900/25 to-transparent px-2 py-1 flex items-center justify-between text-[9.5px] text-white">
+             <span class="font-medium truncate">📸 ${escapeHtml(previewPhoto.visitDate || 'ภาพหน้างาน')}</span>
+             <span class="shrink-0 bg-black/45 px-1.5 py-0.5 rounded-full font-semibold">${previewPhoto.totalPhotos > 1 ? `${previewPhoto.totalPhotos} รูป` : '🔍 ดูรูปใหญ่'}</span>
+           </div>
+         </div>`
+      : '';
+
     const popupHtml = `
-      <div class="font-['Prompt'] text-xs min-w-[230px] max-w-[265px] space-y-2">
+      <div class="font-['Prompt'] text-xs min-w-[232px] max-w-[265px] space-y-1.5">
+        ${previewPhotoHtml}
         <div class="border-b border-slate-100 pb-1.5">
           <div class="flex items-start justify-between gap-1.5">
             <div class="font-bold text-slate-900 leading-snug">${escapeHtml(p.name)}</div>
@@ -508,7 +626,15 @@ function renderProjectMap() {
       zIndexOffset: isSelectedMaster ? 1000 : (status.code === 'risk' ? 500 : 100)
     });
 
-    marker.bindPopup(popupHtml, { maxWidth: 280, closeButton: true });
+    marker.bindPopup(popupHtml, {
+      maxWidth: 280,
+      minWidth: 235,
+      closeButton: true,
+      autoPan: true,
+      keepInView: true,
+      autoPanPaddingTopLeft: L.point(16, 16),
+      autoPanPaddingBottomRight: L.point(16, 16)
+    });
     marker.on('click', () => {
       if (projectMapPinPickerMode) return;
       selectProjectFromMap(p.key);
@@ -522,18 +648,11 @@ function renderProjectMap() {
     }
   });
 
-  // Two-Way Sync Zoom Behavior
+  // Two-Way Sync Zoom Behavior (จัดหมุดให้อยู่ช่วงล่างเพื่อไม่ให้ Popup หลุดขอบบน)
   if (selectedMasterProject !== 'all' && selectedMarkerRef) {
-    if (lastMapAutoFocusedKey !== selectedMasterProject) {
-      lastMapAutoFocusedKey = selectedMasterProject;
-      const targetLatLng = selectedMarkerRef.getLatLng();
-      projectMapInstance.flyTo(targetLatLng, Math.max(projectMapInstance.getZoom(), 13), { duration: 0.65 });
-    }
-    setTimeout(() => {
-      try {
-        selectedMarkerRef.openPopup();
-      } catch (_) {}
-    }, 120);
+    const isNewSelection = lastMapAutoFocusedKey !== selectedMasterProject;
+    lastMapAutoFocusedKey = selectedMasterProject;
+    focusMarkerAndOpenPopup(selectedMarkerRef, isNewSelection);
   } else if (selectedMasterProject === 'all' && lastMapAutoFocusedKey !== 'all') {
     lastMapAutoFocusedKey = 'all';
     if (enrichedPinned.length > 0) {
@@ -840,6 +959,7 @@ function buildProjectMapDataForExport() {
       ? Math.round(9 + Math.sqrt(Math.max(0, miniKpi.ropp || 0) / maxRopp) * 15)
       : 12;
 
+    const previewPhoto = getLatestSiteVisitPreviewForProject(p.id, p.name, p.key);
     points.push({
       key: p.key,
       id: p.id || '-',
@@ -847,6 +967,9 @@ function buildProjectMapDataForExport() {
       lat: loc.lat,
       lng: loc.lng,
       address: loc.address || '',
+      previewPhotoUrl: previewPhoto ? previewPhoto.dataUrl : '',
+      previewPhotoDate: previewPhoto ? previewPhoto.visitDate : '',
+      previewPhotoCount: previewPhoto ? previewPhoto.totalPhotos : 0,
       ropp: miniKpi.ropp || 0,
       act: miniKpi.act || 0,
       gap: miniKpi.gap || 0,

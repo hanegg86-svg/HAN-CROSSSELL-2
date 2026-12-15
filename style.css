@@ -396,12 +396,20 @@ body.table-fullscreen-lock {
   font-family: 'Prompt', sans-serif;
 }
 #projectMapContainer .leaflet-popup-content {
-  margin: 12px 14px;
+  margin: 10px 12px;
 }
 
-/* Fullscreen mode สำหรับการ์ดแผนที่ */
+/* Fullscreen mode สำหรับการ์ดแผนที่ (ต้องให้ wrapper flex-1 ด้วย ไม่งั้นความสูงยุบเป็น 0) */
+.table-fullscreen-card .map-stage-wrapper {
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  display: flex !important;
+  flex-direction: column !important;
+}
+
 .table-fullscreen-card #projectMapContainer {
   flex: 1 1 auto !important;
+  width: 100% !important;
   height: 100% !important;
-  min-height: 0 !important;
+  min-height: 300px !important;
 }

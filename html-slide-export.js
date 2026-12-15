@@ -1610,8 +1610,14 @@ function buildStandaloneInteractiveHtmlDocument(payload) {
         }).addTo(slideLeafletMap);
 
         const gmapsUrl = \`https://www.google.com/maps/search/?api=1&query=\${p.lat},\${p.lng}\`;
+        const previewImgHtml = p.previewPhotoUrl
+          ? \`<div style="width:100%; height:96px; border-radius:8px; overflow:hidden; margin-bottom:6px; background:#f1f5f9; border:1px solid #e2e8f0; cursor:pointer;" onclick="openPhotoLightbox('\${p.previewPhotoUrl}', '\${esc(p.name)} \${p.previewPhotoDate ? '(' + esc(p.previewPhotoDate) + ')' : ''}')">
+               <img src="\${p.previewPhotoUrl}" style="width:100%; height:100%; object-fit:cover; display:block;" alt="Preview">
+             </div>\`
+          : '';
         const popupHtml = \`
-          <div style="font-family:Prompt,sans-serif; min-width:210px; font-size:12px;">
+          <div style="font-family:Prompt,sans-serif; min-width:220px; max-width:255px; font-size:12px;">
+            \${previewImgHtml}
             <div style="font-weight:700; color:#0f172a; margin-bottom:2px;">\${esc(p.name)}</div>
             <div style="font-size:10px; color:#64748b; margin-bottom:6px;">รหัส: \${esc(p.id)} • <span style="color:\${esc(p.color)}; font-weight:700;">\${esc(p.statusLabel)}</span></div>
             \${p.address ? \`<div style="font-size:10px; color:#475569; margin-bottom:6px;">📍 \${esc(p.address)}</div>\` : ''}
@@ -1625,7 +1631,7 @@ function buildStandaloneInteractiveHtmlDocument(payload) {
             <a href="\${gmapsUrl}" target="_blank" rel="noopener noreferrer" style="display:inline-block; background:#0f766e; color:#fff; text-decoration:none; padding:4px 10px; border-radius:6px; font-size:11px; font-weight:600;">🧭 นำทาง Google Maps</a>
           </div>
         \`;
-        marker.bindPopup(popupHtml);
+        marker.bindPopup(popupHtml, { maxWidth: 270, autoPan: true, keepInView: true, autoPanPadding: [16, 16] });
         marker.bindTooltip(esc(p.name), { direction: 'top', offset: [0, -8] });
       });
 
