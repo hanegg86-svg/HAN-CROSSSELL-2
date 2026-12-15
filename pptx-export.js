@@ -1268,13 +1268,6 @@ function collectAvailableChartConfigs() {
       category: 'Project Map'
     },
     {
-      id: 'portfolioBubbleChart',
-      available: hasPortfolioData,
-      title: `แผนผังพอร์ตโครงการ (จำนวนกลุ่มสินค้าที่ซื้อ vs % Realized) (${dealerUnitText})`,
-      subtitle: 'แกน X = จำนวนกลุ่มสินค้าที่ซื้อจริง • แกน Y = อัตราความสำเร็จ (% Realized) • ขนาดฟอง = มูลค่าโอกาส (Ropp)',
-      category: 'Portfolio Strategy'
-    },
-    {
       id: 'dealerCompMonthlyChart',
       available: hasParsedRows && Array.isArray(allMonthHeadersGlobal) && allMonthHeadersGlobal.length > 0,
       title: `Ropp vs Dealer Actual & % Realized รายเดือน (${dealerUnitText})`,
@@ -2067,7 +2060,7 @@ async function executePptxExport(mode = 'combined') {
       if (hasSalesData || charts.length > 0) {
         if (statusText) statusText.textContent = 'กำลังสร้างไฟล์ที่ 2: Sales Analytics, Forecast Matrix & Charts (.pptx)...';
         const pptxCharts = createBasePptxInstance('Sales & Cross-sell Analytics');
-        addCoverSlide(pptxCharts, 'รายงานวิเคราะห์ยอดขาย กราฟ และตารางคาดการณ์', 'สรุปตัวชี้วัด KPI, แผนผังพอร์ตโครงการ, เปรียบเทียบ Ropp vs Actual และตารางคาดการณ์ยอดขาย');
+        addCoverSlide(pptxCharts, 'รายงานวิเคราะห์ยอดขาย กราฟ และตารางคาดการณ์', 'สรุปตัวชี้วัด KPI, แผนที่โครงการ, เปรียบเทียบ Ropp vs Actual และตารางคาดการณ์ยอดขาย');
         await buildAnalyticsAndChartSlides(pptxCharts, charts, false);
         await pptxCharts.writeFile({ fileName: `Sales_Charts_Analytics${projSlug}_${dateStamp}.pptx` });
         exportedCount++;
@@ -2094,7 +2087,7 @@ async function executePptxExport(mode = 'combined') {
     if (mode === 'charts_only') {
       if (statusText) statusText.textContent = 'กำลังสร้างไฟล์ PowerPoint: Sales Analytics, Forecast Matrix & Charts...';
       const pptx = createBasePptxInstance('Sales & Cross-sell Analytics');
-      addCoverSlide(pptx, 'รายงานวิเคราะห์ยอดขาย กราฟ และตารางคาดการณ์', 'สรุปตัวชี้วัด KPI, แผนผังพอร์ตโครงการ, เปรียบเทียบ Ropp vs Actual และตารางคาดการณ์ยอดขาย');
+      addCoverSlide(pptx, 'รายงานวิเคราะห์ยอดขาย กราฟ และตารางคาดการณ์', 'สรุปตัวชี้วัด KPI, แผนที่โครงการ, เปรียบเทียบ Ropp vs Actual และตารางคาดการณ์ยอดขาย');
       await buildAnalyticsAndChartSlides(pptx, charts, false);
       await pptx.writeFile({ fileName: `Sales_Charts_Analytics${projSlug}_${dateStamp}.pptx` });
       closePptxExportModal();
@@ -2106,7 +2099,7 @@ async function executePptxExport(mode = 'combined') {
     addCoverSlide(
       pptx,
       'Executive Sales & Site Visit Report',
-      'รายงานสรุปผลประกอบการ แผนผังพอร์ตโครงการ กราฟวิเคราะห์ ตารางคาดการณ์ยอดขาย และความคืบหน้าหน้างาน'
+      'รายงานสรุปผลประกอบการ แผนที่โครงการ กราฟวิเคราะห์ ตารางคาดการณ์ยอดขาย และความคืบหน้าหน้างาน'
     );
 
     if (hasSalesData || charts.length > 0) {

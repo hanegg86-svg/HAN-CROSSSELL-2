@@ -38,47 +38,6 @@ function collectInteractiveChartsPayload() {
 
   const chartsList = [];
 
-  // 0. แผนผังพอร์ตโครงการ (แกน X = จำนวนกลุ่มสินค้าที่ซื้อจริง, แกน Y = % Realized, ขนาดฟอง = มูลค่าโอกาส Ropp)
-  if (typeof buildPortfolioQuadrantDataForExport === 'function') {
-    const pq = buildPortfolioQuadrantDataForExport();
-    if (pq) {
-      chartsList.push({
-        id: 'htmlChartPortfolioBubble',
-        badge: 'PORTFOLIO STRATEGY',
-        badgeColor: '#d97706',
-        title: `แผนผังพอร์ตโครงการ (จำนวนกลุ่มสินค้าที่ซื้อ vs % Realized) (${pq.unitSuffix})`,
-        subtitle: 'แกน X = จำนวนกลุ่มสินค้าที่ซื้อจริง • แกน Y = อัตราความสำเร็จ (% Realized) • ขนาดฟอง = มูลค่าโอกาส (Ropp)',
-        insight: pq.insightText,
-        unitSuffix: pq.unitSuffix,
-        maxProdCount: pq.maxProdCount || 4,
-        chartType: 'bubble_portfolio',
-        datasets: [
-          {
-            label: 'ผลงานดี / ขยายผล (Realized ≥ 50%)',
-            data: pq.starPoints,
-            backgroundColor: 'rgba(16, 185, 129, 0.75)',
-            borderColor: '#059669',
-            borderWidth: 1.8
-          },
-          {
-            label: 'เป้าหมายเร่งปิดการขาย (โอกาส Ropp สูง • Realized < 50%)',
-            data: pq.pushPoints,
-            backgroundColor: 'rgba(245, 158, 11, 0.80)',
-            borderColor: '#d97706',
-            borderWidth: 1.8
-          },
-          {
-            label: 'ติดตามทั่วไป',
-            data: pq.monitorPoints,
-            backgroundColor: 'rgba(99, 102, 241, 0.58)',
-            borderColor: '#4f46e5',
-            borderWidth: 1.4
-          }
-        ]
-      });
-    }
-  }
-
   // 1. กราฟเปรียบเทียบ Dealer Actual รายเดือน + % Realized
   if (Array.isArray(allMonthHeadersGlobal) && allMonthHeadersGlobal.length > 0) {
     const sMonth = document.getElementById('dealerCompStartMonthSelect');
@@ -492,7 +451,7 @@ async function executeInteractiveHtmlSlideExport(mode = 'combined') {
           : 'Executive Sales & Site Visit Interactive Presentation',
       subtitle: mode === 'site_only'
         ? 'สรุปผลการเข้าเยี่ยมหน้างาน แผนเรียกสินค้า ความเสี่ยง และแกลเลอรีภาพถ่ายแบบโต้ตอบได้'
-        : 'สรุปตัวชี้วัด KPI, แผนผังพอร์ตโครงการ, เปรียบเทียบ Ropp vs Actual, กราฟวิเคราะห์ และรายงานหน้างาน',
+        : 'สรุปตัวชี้วัด KPI, แผนที่โครงการ, เปรียบเทียบ Ropp vs Actual, กราฟวิเคราะห์ และรายงานหน้างาน',
       meta,
       unitText,
       matrixUnitText,

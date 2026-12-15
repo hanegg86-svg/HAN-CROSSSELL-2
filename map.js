@@ -538,9 +538,6 @@ function handleMapMonthRangeChange() {
   selectedMapStartMonthIdx = s;
   selectedMapEndMonthIdx = e;
   renderProjectMap();
-  if (typeof renderPortfolioBubbleChart === 'function') {
-    renderPortfolioBubbleChart();
-  }
 }
 
 function resetMapMonthRange() {
@@ -548,9 +545,6 @@ function resetMapMonthRange() {
   selectedMapEndMonthIdx = null;
   populateMapMonthSelects();
   renderProjectMap();
-  if (typeof renderPortfolioBubbleChart === 'function') {
-    renderPortfolioBubbleChart();
-  }
 }
 
 function isDealerItemInMapMonthRange(item) {
@@ -1293,7 +1287,7 @@ function buildProjectMapDataForExport(visitsPoolOverride = null) {
 
   if (points.length === 0) return null;
 
-  const insightText = `ช่วงเวลาแผนที่ & พอร์ต: ${mapRangeInfo.label}  |  ปักหมุด ${points.length}/${selectedProjects.length} โครงการ (ผลงานดี ${countStar} • เร่งปิด ${countPush} • ติดตามทั่วไป ${countMonitor})  |  โอกาสคงเหลือรวม ${formatNumber(totalGap)} ${unitSuffix}`;
+  const insightText = `ช่วงเวลาแผนที่: ${mapRangeInfo.label}  |  ปักหมุด ${points.length}/${selectedProjects.length} โครงการ (ผลงานดี ${countStar} • เร่งปิด ${countPush} • ติดตามทั่วไป ${countMonitor})  |  โอกาสคงเหลือรวม ${formatNumber(totalGap)} ${unitSuffix}`;
 
   return {
     unitSuffix,
