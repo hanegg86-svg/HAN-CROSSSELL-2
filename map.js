@@ -276,29 +276,64 @@ function setProjectMapStatusFilter(statusCode) {
 /**
  * ดึงภาพ Preview หน้างานล่าสุดของโครงการ (ให้สิทธิ์รูปปก isCover ก่อน ถ้าไม่มีใช้รูปล่าสุด)
  */
-function getLatestSiteVisitPreviewForProject(projectId, projectName, projectKey) {
-  if (typeof siteVisitLogsGlobal === 'undefined' || !Array.isArray(siteVisitLogsGlobal) || siteVisitLogsGlobal.length === 0) {
-    return null;
+function getLatestSiteVisitPreviewForProject(projectId, projectName, projectKey, visitsPoolOverride = null) {
+  const pool = Array.isArray(visitsPoolOverride) && visitsPoolOverride.length > 0
+    ? visitsPoolOverride
+    : (typeof siteVisitLogsGlobal !== 'undefined' && Array.isArray(siteVisitLogsGlobal) ? siteVisitLogsGlobal : []);
+
+  if (pool.length === 0) return null;
+
+  const cleanStr = (s) => String(s || '').trim().toLowerCase();
+  const compactStr = (s) => cleanStr(s).replace(/\s+/g, '');
+
+  const idSet = new Set();
+  const nameSet = new Set();
+  const compactNameSet = new Set();
+  const keySet = new Set();
+
+  const addCandidate = (id, name, key) => {
+    const cid = cleanStr(id);
+    const cname = cleanStr(name);
+    const ckey = cleanStr(key);
+    if (cid && cid !== '-' && cid !== 'unknown') idSet.add(cid);
+    if (cname && cname !== '-') {
+      nameSet.add(cname);
+      compactNameSet.add(compactStr(cname));
+    }
+    if (ckey && ckey !== '-') keySet.add(ckey);
+  };
+
+  addCandidate(projectId, projectName, projectKey);
+
+  // รวมโครงการย่อยที่ถูก Merge เข้ากับโครงการหลักนี้ด้วย
+  if (typeof projectMergeRules !== 'undefined' && Array.isArray(projectMergeRules)) {
+    projectMergeRules.forEach(rule => {
+      if (!rule) return;
+      const mId = cleanStr(rule.mainId);
+      const mName = cleanStr(rule.mainName);
+      const mKey = cleanStr(rule.mainKey);
+      const isMatchMain = (mKey && keySet.has(mKey)) || (mId && idSet.has(mId)) || (mName && nameSet.has(mName));
+      if (isMatchMain && Array.isArray(rule.sources)) {
+        rule.sources.forEach(src => addCandidate(src.id, src.name, src.key));
+      }
+    });
   }
 
-  const normId = String(projectId || '').trim().toLowerCase();
-  const normName = String(projectName || '').trim().toLowerCase();
-  const normKey = String(projectKey || '').trim().toLowerCase();
-
-  const matchingVisits = siteVisitLogsGlobal.filter(v => {
+  const matchingVisits = pool.filter(v => {
     if (!v) return false;
-    const vId = String(v.projectId || '').trim().toLowerCase();
-    const vName = String(v.projectName || '').trim().toLowerCase();
-    const vKey = String(v.projectKey || '').trim().toLowerCase();
-    if (normKey && vKey && vKey === normKey) return true;
-    if (normId && vId && vId === normId) return true;
-    if (normName && vName && vName === normName) return true;
+    const vId = cleanStr(v.projectId);
+    const vName = cleanStr(v.projectName);
+    const vCompact = compactStr(v.projectName);
+    const vKey = cleanStr(v.projectKey);
+    if (vKey && keySet.has(vKey)) return true;
+    if (vId && vId !== 'unknown' && idSet.has(vId)) return true;
+    if (vName && nameSet.has(vName)) return true;
+    if (vCompact && vCompact.length >= 4 && compactNameSet.has(vCompact)) return true;
     return false;
   });
 
   if (matchingVisits.length === 0) return null;
 
-  // เรียงจากวันที่ล่าสุดก่อน
   matchingVisits.sort((a, b) => {
     const da = String(a.visitDate || a.createdAt || '');
     const db = String(b.visitDate || b.createdAt || '');
@@ -306,9 +341,8 @@ function getLatestSiteVisitPreviewForProject(projectId, projectName, projectKey)
     return (Number(b.id) || 0) - (Number(a.id) || 0);
   });
 
-  let totalPhotos = 0;
+  const allPhotos = [];
   let coverPick = null;
-  let latestPick = null;
 
   for (const visit of matchingVisits) {
     const imgs = (Array.isArray(visit.images) && visit.images.length > 0)
@@ -317,7 +351,6 @@ function getLatestSiteVisitPreviewForProject(projectId, projectName, projectKey)
 
     imgs.forEach((imgObj, idx) => {
       if (!imgObj || !imgObj.base64Data) return;
-      totalPhotos++;
       const cleanB64 = String(imgObj.base64Data).replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, '');
       const mime = imgObj.mimeType || 'image/jpeg';
       const candidate = {
@@ -328,16 +361,24 @@ function getLatestSiteVisitPreviewForProject(projectId, projectName, projectKey)
         visitDate: visit.visitDate || '',
         isCover: Boolean(imgObj.isCover)
       };
-      if (!latestPick) latestPick = candidate;
+      allPhotos.push(candidate);
       if (!coverPick && candidate.isCover) coverPick = candidate;
     });
   }
 
-  const chosen = coverPick || latestPick;
-  if (!chosen) return null;
+  if (allPhotos.length === 0) return null;
+  const chosen = coverPick || allPhotos[0];
+  // จัดเรียงให้รูปหลักอยู่หน้าสุด และเก็บ gallery สูงสุด 4 รูปสำหรับแสดงใน HTML Export
+  const gallery = [chosen, ...allPhotos.filter(item => item !== chosen)].slice(0, 4).map(item => ({
+    dataUrl: item.dataUrl,
+    visitDate: item.visitDate,
+    isCover: item.isCover
+  }));
+
   return {
     ...chosen,
-    totalPhotos
+    totalPhotos: allPhotos.length,
+    gallery
   };
 }
 
@@ -439,9 +480,243 @@ function resizeProjectMap() {
   });
 }
 
+// ==========================================
+// ตัวกรองช่วงเวลาเฉพาะแผนที่ (แยกอิสระจากช่วงเวลารวมด้านบน)
+// ==========================================
+let selectedMapStartMonthIdx = null;
+let selectedMapEndMonthIdx = null;
+
+function getEffectiveMapMonthRange() {
+  const total = Array.isArray(allMonthHeadersGlobal) ? allMonthHeadersGlobal.length : 0;
+  if (total === 0) {
+    return { startIdx: 0, endIdx: -1, isFullRange: true, label: 'ทุกเดือน' };
+  }
+  let s = (selectedMapStartMonthIdx === null || selectedMapStartMonthIdx === undefined || selectedMapStartMonthIdx < 0 || selectedMapStartMonthIdx >= total)
+    ? 0
+    : selectedMapStartMonthIdx;
+  let e = (selectedMapEndMonthIdx === null || selectedMapEndMonthIdx === undefined || selectedMapEndMonthIdx < 0 || selectedMapEndMonthIdx >= total)
+    ? total - 1
+    : selectedMapEndMonthIdx;
+  if (e < s) {
+    const tmp = s; s = e; e = tmp;
+  }
+  const isFullRange = (s === 0 && e === total - 1);
+  const sLabel = allMonthHeadersGlobal[s]?.label || '';
+  const eLabel = allMonthHeadersGlobal[e]?.label || '';
+  const label = isFullRange
+    ? (sLabel && eLabel ? `ทุกเดือน (${sLabel} - ${eLabel})` : 'ทุกเดือน')
+    : (sLabel === eLabel ? sLabel : `${sLabel} - ${eLabel}`);
+  return { startIdx: s, endIdx: e, isFullRange, label };
+}
+
+function populateMapMonthSelects() {
+  const sEl = document.getElementById('mapStartMonthSelect');
+  const eEl = document.getElementById('mapEndMonthSelect');
+  if (!sEl || !eEl) return;
+
+  const headers = Array.isArray(allMonthHeadersGlobal) ? allMonthHeadersGlobal : [];
+  if (headers.length === 0) {
+    sEl.innerHTML = '<option value="">ทุกเดือน</option>';
+    eEl.innerHTML = '<option value="">ทุกเดือน</option>';
+    return;
+  }
+
+  const { startIdx, endIdx } = getEffectiveMapMonthRange();
+  const optionsHtml = headers.map((m, idx) =>
+    `<option value="${idx}">${escapeHtml(m.label || `เดือน ${idx + 1}`)}</option>`
+  ).join('');
+
+  sEl.innerHTML = optionsHtml;
+  eEl.innerHTML = optionsHtml;
+  sEl.value = String(startIdx);
+  eEl.value = String(endIdx);
+}
+
+function handleMapMonthRangeChange() {
+  const sEl = document.getElementById('mapStartMonthSelect');
+  const eEl = document.getElementById('mapEndMonthSelect');
+  if (!sEl || !eEl || !Array.isArray(allMonthHeadersGlobal) || allMonthHeadersGlobal.length === 0) return;
+
+  let s = parseInt(sEl.value, 10);
+  let e = parseInt(eEl.value, 10);
+  if (isNaN(s)) s = 0;
+  if (isNaN(e)) e = allMonthHeadersGlobal.length - 1;
+  if (e < s) {
+    e = s;
+    eEl.value = String(e);
+  }
+  selectedMapStartMonthIdx = s;
+  selectedMapEndMonthIdx = e;
+  renderProjectMap();
+}
+
+function resetMapMonthRange() {
+  selectedMapStartMonthIdx = null;
+  selectedMapEndMonthIdx = null;
+  populateMapMonthSelects();
+  renderProjectMap();
+}
+
+function isDealerItemInMapMonthRange(item) {
+  if (!Array.isArray(allMonthHeadersGlobal) || allMonthHeadersGlobal.length === 0) return true;
+  const { startIdx, endIdx, isFullRange } = getEffectiveMapMonthRange();
+  if (isFullRange) return true;
+  if (endIdx < startIdx) return false;
+
+  const targetHeaders = allMonthHeadersGlobal.slice(startIdx, endIdx + 1);
+  if (typeof getDealerItemMonthHeaderIndex === 'function') {
+    return getDealerItemMonthHeaderIndex(item, targetHeaders) !== -1;
+  }
+
+  const mNum = parseInt(item.month, 10);
+  const yNum = parseInt(item.year, 10);
+  if (isNaN(mNum) || isNaN(yNum)) return true;
+  const normY = yNum > 2400 ? yNum - 543 : yNum;
+  return targetHeaders.some(h => h.parsedDate && h.parsedDate.year === normY && h.parsedDate.month === mNum);
+}
+
+/**
+ * คำนวณ Ropp / Actual / Gap / % Realized และรายชื่อสินค้าที่มียอด Actual > 0
+ * โดยใช้ช่วงเวลาเฉพาะของแผนที่ (แยกอิสระจากช่วงเวลารวมด้านบน)
+ */
+function computeProjectMapMetricsForRange(projectId, projectName, projectKey) {
+  const unitSuffix = typeof getUnitSuffix === 'function' ? getUnitSuffix() : 'ตัน';
+  const { startIdx, endIdx, label: periodLabel } = getEffectiveMapMonthRange();
+  const headers = Array.isArray(allMonthHeadersGlobal) ? allMonthHeadersGlobal : [];
+  const activeHeaders = (headers.length > 0 && endIdx >= startIdx) ? headers.slice(startIdx, endIdx + 1) : [];
+
+  const cleanStr = (s) => String(s || '').trim().toLowerCase();
+  const idSet = new Set();
+  const nameSet = new Set();
+  const keySet = new Set();
+
+  const addCand = (id, name, key) => {
+    const cid = cleanStr(id);
+    const cname = cleanStr(name);
+    const ckey = cleanStr(key);
+    if (cid && cid !== '-' && cid !== 'unknown') idSet.add(cid);
+    if (cname && cname !== '-') nameSet.add(cname);
+    if (ckey && ckey !== '-') keySet.add(ckey);
+  };
+  addCand(projectId, projectName, projectKey);
+
+  const actIdSet = new Set(idSet);
+  const actNameSet = new Set(nameSet);
+  const actKeySet = new Set(keySet);
+
+  if (typeof projectMergeRules !== 'undefined' && Array.isArray(projectMergeRules)) {
+    projectMergeRules.forEach(rule => {
+      if (!rule) return;
+      const mId = cleanStr(rule.mainId);
+      const mName = cleanStr(rule.mainName);
+      const mKey = cleanStr(rule.mainKey);
+      const isMain = (mKey && keySet.has(mKey)) || (mId && idSet.has(mId)) || (mName && nameSet.has(mName));
+      if (isMain && Array.isArray(rule.sources)) {
+        rule.sources.forEach(src => {
+          const sid = cleanStr(src.id);
+          const sname = cleanStr(src.name);
+          const skey = cleanStr(src.key);
+          if (sid && sid !== '-') actIdSet.add(sid);
+          if (sname && sname !== '-') actNameSet.add(sname);
+          if (skey && skey !== '-') actKeySet.add(skey);
+        });
+      }
+    });
+  }
+
+  let ropp = 0;
+  let salesAct = 0;
+  const salesProductsMap = {};
+
+  if (Array.isArray(parsedDataRowsGlobal) && parsedDataRowsGlobal.length > 0 && activeHeaders.length > 0) {
+    parsedDataRowsGlobal.forEach(r => {
+      if (!Array.isArray(r)) return;
+      const rowCode = (r[0] || '').trim();
+      const rowName = (r[1] || r[2] || rowCode || '').trim();
+      const rowKey = rowCode || rowName;
+      const prodGroup = (r[4] || '').trim() || 'ไม่ระบุสินค้า';
+
+      const rc = cleanStr(rowCode);
+      const rn = cleanStr(rowName);
+      const rk = cleanStr(rowKey);
+
+      const isMainMatch = (rk && keySet.has(rk)) || (rc && idSet.has(rc)) || (rn && nameSet.has(rn));
+      const isActMatch = isMainMatch || (rk && actKeySet.has(rk)) || (rc && actIdSet.has(rc)) || (rn && actNameSet.has(rn));
+      if (!isMainMatch && !isActMatch) return;
+
+      const unitPrice = (typeof displayMode !== 'undefined' && displayMode === 'baht' && typeof getUnitPrice === 'function')
+        ? (getUnitPrice(prodGroup) || 0)
+        : 1;
+
+      activeHeaders.forEach(m => {
+        if (isMainMatch && m.roppCol !== undefined && m.roppCol >= 0) {
+          const valRopp = (typeof parseNum === 'function' ? parseNum(r[m.roppCol]) : (parseFloat(r[m.roppCol]) || 0)) * unitPrice;
+          if (valRopp > 0) ropp += valRopp;
+        }
+        if (isActMatch && m.actCol !== undefined && m.actCol >= 0) {
+          const valAct = (typeof parseNum === 'function' ? parseNum(r[m.actCol]) : (parseFloat(r[m.actCol]) || 0)) * unitPrice;
+          if (valAct > 0) {
+            salesAct += valAct;
+            salesProductsMap[prodGroup] = (salesProductsMap[prodGroup] || 0) + valAct;
+          }
+        }
+      });
+    });
+  }
+
+  const hasDealerData = typeof matchedDealerList !== 'undefined' && Array.isArray(matchedDealerList) && matchedDealerList.length > 0;
+  let act = 0;
+  let sourceLabel = 'Sales';
+  const actualProductsMap = {};
+
+  if (hasDealerData) {
+    sourceLabel = 'Dealer';
+    matchedDealerList.forEach(item => {
+      if (!item || !isDealerItemInMapMonthRange(item)) return;
+      const iid = cleanStr(item.projectId);
+      const iname = cleanStr(item.projectName);
+      const match = (iid && actIdSet.has(iid)) || (iname && actNameSet.has(iname));
+      if (!match) return;
+
+      const val = (typeof displayMode !== 'undefined' && displayMode === 'baht')
+        ? (Number(item.netAmount) || 0)
+        : (Number(item.actual) || 0);
+      if (val > 0) {
+        act += val;
+        const pName = (item.productGroup || 'ไม่ระบุสินค้า').trim();
+        actualProductsMap[pName] = (actualProductsMap[pName] || 0) + val;
+      }
+    });
+  } else {
+    act = salesAct;
+    Object.assign(actualProductsMap, salesProductsMap);
+  }
+
+  const actualProducts = Object.entries(actualProductsMap)
+    .filter(([, v]) => v > 0)
+    .map(([name, value]) => ({ name, value }))
+    .sort((a, b) => b.value - a.value);
+
+  const gap = Math.max(0, ropp - act);
+  const rate = ropp > 0 ? (act / ropp) * 100 : (act > 0 ? 100 : 0);
+
+  return {
+    ropp,
+    act,
+    gap,
+    rate,
+    inactiveCount: 0,
+    unitSuffix,
+    sourceLabel,
+    periodLabel,
+    actualProducts
+  };
+}
+
 function renderProjectMap() {
   const ready = initProjectMapIfNeeded();
   if (!ready) return;
+  populateMapMonthSelects();
 
   const allProjects = getAllKnownProjectsForMap();
   const unitSuffix = getUnitSuffix();
@@ -460,9 +735,7 @@ function renderProjectMap() {
     if (!loc || typeof loc.lat !== 'number' || typeof loc.lng !== 'number') return;
     totalPinnedCount++;
 
-    const miniKpi = typeof getProjectSalesMiniKpi === 'function'
-      ? getProjectSalesMiniKpi(p.id, p.name)
-      : { ropp: p.totalRopp, act: p.totalAct, gap: p.remainingGap, rate: p.rate, inactiveCount: 0, unitSuffix, sourceLabel: 'Sales' };
+    const miniKpi = computeProjectMapMetricsForRange(p.id, p.name, p.key);
 
     const status = classifyProjectMapStatus(p, avgRopp, miniKpi);
 
@@ -578,7 +851,10 @@ function renderProjectMap() {
               ${escapeHtml(status.code === 'risk' ? 'เสี่ยง' : status.code === 'star' ? 'ผลงานดี' : status.code === 'push' ? 'เร่งปิด' : 'ทั่วไป')}
             </span>
           </div>
-          <div class="text-[10px] font-mono text-slate-400">${escapeHtml(p.id || '-')}</div>
+          <div class="flex items-center justify-between gap-1 text-[10px] mt-0.5">
+            <span class="font-mono text-slate-400">${escapeHtml(p.id || '-')}</span>
+            <span class="text-[9.5px] font-semibold text-teal-700 bg-teal-50 border border-teal-200/70 px-1.5 py-0.5 rounded">📅 ${escapeHtml(miniKpi.periodLabel || 'ทุกเดือน')}</span>
+          </div>
           ${addressLine}
         </div>
 
@@ -599,6 +875,20 @@ function renderProjectMap() {
             <div class="text-[9.5px] text-slate-400">% Realized</div>
             <div class="font-bold text-indigo-600 tabular-nums">${Number(miniKpi.rate || 0).toFixed(1)}% <span class="text-[9px] font-normal text-slate-400">(${unitSuffix})</span></div>
           </div>
+        </div>
+
+        <div class="bg-emerald-50/60 border border-emerald-200/70 rounded-lg p-1.5">
+          <div class="text-[9.5px] font-bold text-emerald-900 mb-1 flex items-center justify-between">
+            <span>📦 สินค้าที่มียอด Actual (${miniKpi.actualProducts.length})</span>
+            <span class="text-[9px] font-normal text-emerald-700">${escapeHtml(unitSuffix)}</span>
+          </div>
+          ${miniKpi.actualProducts.length > 0
+            ? `<div class="max-h-[72px] overflow-y-auto space-y-0.5 pr-0.5">${miniKpi.actualProducts.map(ap => `
+                <div class="flex items-center justify-between gap-2 text-[10px] bg-white/90 px-1.5 py-0.5 rounded border border-emerald-100">
+                  <span class="text-slate-700 truncate" title="${escapeHtml(ap.name)}">${escapeHtml(ap.name)}</span>
+                  <span class="font-bold text-emerald-700 tabular-nums shrink-0">${formatNumber(ap.value)}</span>
+                </div>`).join('')}</div>`
+            : '<div class="text-[10px] text-slate-400 italic">ไม่มียอด Actual ในช่วงเวลาที่เลือก</div>'}
         </div>
 
         <div class="flex flex-wrap gap-1 pt-0.5">
@@ -923,7 +1213,7 @@ function renderPinnedProjectsListInModal() {
 // 4. Export Data & Off-screen HD Map Renderer (HTML & PowerPoint)
 // ==========================================
 
-function buildProjectMapDataForExport() {
+function buildProjectMapDataForExport(visitsPoolOverride = null) {
   const allProjects = getAllKnownProjectsForMap();
   const unitSuffix = getUnitSuffix();
 
@@ -944,13 +1234,12 @@ function buildProjectMapDataForExport() {
   let countRisk = 0;
   let totalGap = 0;
 
+  const mapRangeInfo = getEffectiveMapMonthRange();
   selectedProjects.forEach(p => {
     const loc = getProjectLocation(p.id, p.name, p.key);
     if (!loc || typeof loc.lat !== 'number' || typeof loc.lng !== 'number') return;
 
-    const miniKpi = typeof getProjectSalesMiniKpi === 'function'
-      ? getProjectSalesMiniKpi(p.id, p.name)
-      : { ropp: p.totalRopp, act: p.totalAct, gap: p.remainingGap, rate: p.rate, inactiveCount: 0, unitSuffix, sourceLabel: 'Sales' };
+    const miniKpi = computeProjectMapMetricsForRange(p.id, p.name, p.key);
 
     const status = classifyProjectMapStatus(p, avgRopp, miniKpi);
     if (status.code === 'star') countStar++;
@@ -962,7 +1251,7 @@ function buildProjectMapDataForExport() {
       ? Math.round(9 + Math.sqrt(Math.max(0, miniKpi.ropp || 0) / maxRopp) * 15)
       : 12;
 
-    const previewPhoto = getLatestSiteVisitPreviewForProject(p.id, p.name, p.key);
+    const previewPhoto = getLatestSiteVisitPreviewForProject(p.id, p.name, p.key, visitsPoolOverride);
     points.push({
       key: p.key,
       id: p.id || '-',
@@ -973,11 +1262,13 @@ function buildProjectMapDataForExport() {
       previewPhotoUrl: previewPhoto ? previewPhoto.dataUrl : '',
       previewPhotoDate: previewPhoto ? previewPhoto.visitDate : '',
       previewPhotoCount: previewPhoto ? previewPhoto.totalPhotos : 0,
+      previewGallery: previewPhoto && Array.isArray(previewPhoto.gallery) ? previewPhoto.gallery : [],
       ropp: miniKpi.ropp || 0,
       act: miniKpi.act || 0,
       gap: miniKpi.gap || 0,
       rate: Number(miniKpi.rate || 0),
       sourceLabel: miniKpi.sourceLabel || 'Sales',
+      actualProducts: Array.isArray(miniKpi.actualProducts) ? miniKpi.actualProducts : [],
       statusCode: status.code,
       statusLabel: status.label,
       color: status.color,
@@ -987,10 +1278,11 @@ function buildProjectMapDataForExport() {
 
   if (points.length === 0) return null;
 
-  const insightText = `แสดงตำแหน่งโครงการที่ปักหมุด ${points.length} จาก ${selectedProjects.length} โครงการ  |  ผลงานดี ${countStar} • เร่งปิดการขาย ${countPush} • เฝ้าระวัง ${countRisk}  |  โอกาสคงเหลือรวม ${formatNumber(totalGap)} ${unitSuffix}`;
+  const insightText = `ช่วงเวลาแผนที่: ${mapRangeInfo.label}  |  ปักหมุด ${points.length}/${selectedProjects.length} โครงการ (ดี ${countStar} • เร่งปิด ${countPush} • เฝ้าระวัง ${countRisk})  |  โอกาสคงเหลือรวม ${formatNumber(totalGap)} ${unitSuffix}`;
 
   return {
     unitSuffix,
+    periodLabel: mapRangeInfo.label,
     totalSelectedCount: selectedProjects.length,
     pinnedCount: points.length,
     counts: { star: countStar, push: countPush, risk: countRisk },
@@ -1257,8 +1549,20 @@ async function renderOffscreenMapPngForSelectedProjects() {
  * จับภาพพื้นหลังแผนที่ (Street + Satellite) ฝังลงใน HTML Slides แบบ 100% Offline
  * พร้อมคำนวณพิกัดร้อยละ (xPct, yPct) ของทุกหมุด เพื่อให้คลิกเลือกโครงการและดูรูป Preview ได้โดยไม่โดนบล็อก 403
  */
-async function renderInteractiveMapSnapshotForHtmlExport() {
-  const mapData = buildProjectMapDataForExport();
+async function renderInteractiveMapSnapshotForHtmlExport(extraVisits = null) {
+  let visitsPool = (Array.isArray(extraVisits) && extraVisits.length > 0)
+    ? extraVisits
+    : (typeof siteVisitLogsGlobal !== 'undefined' && Array.isArray(siteVisitLogsGlobal) && siteVisitLogsGlobal.length > 0 ? siteVisitLogsGlobal : []);
+  if (visitsPool.length === 0 && typeof dbGetAll === 'function') {
+    try {
+      if (typeof db === 'undefined' || !db) {
+        if (typeof initIndexedDB === 'function') await initIndexedDB();
+      }
+      const dbVisits = await dbGetAll('site_visits');
+      if (Array.isArray(dbVisits)) visitsPool = dbVisits;
+    } catch (_) {}
+  }
+  const mapData = buildProjectMapDataForExport(visitsPool);
   if (!mapData || !mapData.points || mapData.points.length === 0) return null;
 
   const W = 1200;
@@ -1424,3 +1728,6 @@ window.deleteProjectLocationFromModal = deleteProjectLocationFromModal;
 window.buildProjectMapDataForExport = buildProjectMapDataForExport;
 window.renderOffscreenMapPngForSelectedProjects = renderOffscreenMapPngForSelectedProjects;
 window.renderInteractiveMapSnapshotForHtmlExport = renderInteractiveMapSnapshotForHtmlExport;
+window.handleMapMonthRangeChange = handleMapMonthRangeChange;
+window.resetMapMonthRange = resetMapMonthRange;
+window.populateMapMonthSelects = populateMapMonthSelects;

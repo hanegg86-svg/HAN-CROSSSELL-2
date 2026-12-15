@@ -420,6 +420,31 @@
             </div>
           </div>
 
+          <!-- แถบตัวกรองช่วงเวลาเฉพาะแผนที่ (แยกอิสระจากช่วงเวลารวมด้านบน) -->
+          <div id="mapPeriodFilterBar" class="px-4 sm:px-5 py-2 bg-slate-50/80 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="font-semibold text-slate-600 flex items-center gap-1">
+                <span>📅</span> <span>ช่วงเวลาเฉพาะแผนที่:</span>
+              </span>
+              <select id="mapStartMonthSelect" onchange="handleMapMonthRangeChange()"
+                      class="bg-white border border-slate-200 rounded-lg px-2 py-1 text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-teal-500/30 focus:border-teal-500">
+                <option value="">ทั้งหมด</option>
+              </select>
+              <span class="text-slate-400 font-semibold">–</span>
+              <select id="mapEndMonthSelect" onchange="handleMapMonthRangeChange()"
+                      class="bg-white border border-slate-200 rounded-lg px-2 py-1 text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-teal-500/30 focus:border-teal-500">
+                <option value="">ทั้งหมด</option>
+              </select>
+              <button type="button" onclick="resetMapMonthRange()"
+                      class="px-2.5 py-1 rounded-lg bg-white hover:bg-slate-100 text-slate-600 border border-slate-200 text-[11px] font-semibold transition-colors">
+                ทั้งหมด
+              </button>
+            </div>
+            <span class="text-[11px] text-slate-400">
+              แยกอิสระจากตัวกรองช่วงเวลาหลัก • แสดงยอดและสินค้าที่มียอด Actual ตามช่วงนี้
+            </span>
+          </div>
+
           <!-- แบนเนอร์แจ้งเตือนเมื่อโครงการที่เลือกอยู่ยังไม่ได้ปักหมุด -->
           <div id="mapSelectedUnpinnedNotice" class="hidden px-4 py-2.5 bg-amber-50 border-b border-amber-200 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900">
             <div class="flex items-center gap-2">
@@ -2008,9 +2033,9 @@
   <script src="forecast.js?v=25"></script>
   <script src="site-visit.js?v=25"></script>
   <script src="sales-engine.js?v=25"></script>
-  <script src="map.js?v=29"></script>
+  <script src="map.js?v=31"></script>
   <script src="pptx-export.js?v=25"></script>
-  <script src="html-slide-export.js?v=29"></script>
+  <script src="html-slide-export.js?v=31"></script>
 
   <!-- PWA Service Worker Registration -->
   <script>

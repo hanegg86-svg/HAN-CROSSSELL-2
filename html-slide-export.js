@@ -378,9 +378,12 @@ async function executeInteractiveHtmlSlideExport(mode = 'combined') {
 
     const chartsPayload = collectInteractiveChartsPayload();
     if (statusText) statusText.textContent = 'กำลังจับภาพแผนที่และเตรียมข้อมูลสำหรับสไลด์ Offline...';
+    const allDbVisitsForMap = (typeof dbGetAll === 'function')
+      ? await dbGetAll('site_visits').catch(() => rawVisits)
+      : rawVisits;
     const mapData = typeof renderInteractiveMapSnapshotForHtmlExport === 'function'
-      ? await renderInteractiveMapSnapshotForHtmlExport()
-      : (typeof buildProjectMapDataForExport === 'function' ? buildProjectMapDataForExport() : null);
+      ? await renderInteractiveMapSnapshotForHtmlExport(allDbVisitsForMap && allDbVisitsForMap.length > 0 ? allDbVisitsForMap : rawVisits)
+      : (typeof buildProjectMapDataForExport === 'function' ? buildProjectMapDataForExport(allDbVisitsForMap || rawVisits) : null);
     const matrixData = typeof computeForecastMatrixForPptx === 'function' ? computeForecastMatrixForPptx() : null;
     const kpiStats = typeof computeKpiStatsForSelectedProjects === 'function' ? computeKpiStatsForSelectedProjects() : null;
 
@@ -1718,7 +1721,40 @@ function buildStandaloneInteractiveHtmlDocument(payload) {
       if (btn) btn.textContent = slideMapLayerMode === 'satellite' ? '🗺️ สลับแผนที่ถนน (Offline)' : '🛰️ สลับภาพดาวเทียม (Offline)';
     }
 
-    function selectSlideMapProject(idx) {
+    function getSlideMapPhotosForPoint(p) {
+      if (!p) return [];
+      if (Array.isArray(p.previewGallery) && p.previewGallery.length > 0) return p.previewGallery;
+      if (p.previewPhotoUrl) return [{ dataUrl: p.previewPhotoUrl, visitDate: p.previewPhotoDate || '', isCover: true }];
+      // Fallback ค้นหารูปจาก deckData.visits หากมีในสไลด์
+      if (Array.isArray(deckData.visits) && deckData.visits.length > 0) {
+        const pid = String(p.id || '').trim().toLowerCase();
+        const pname = String(p.name || '').trim().toLowerCase().replace(/\s+/g, '');
+        const found = [];
+        deckData.visits.forEach(v => {
+          const vid = String(v.projectId || '').trim().toLowerCase();
+          const vname = String(v.projectName || '').trim().toLowerCase().replace(/\s+/g, '');
+          if ((pid && pid !== '-' && vid === pid) || (pname && vname === pname)) {
+            (v.photos || []).forEach(ph => {
+              if (ph && ph.dataUrl) found.push({ dataUrl: ph.dataUrl, visitDate: v.visitDate || '', isCover: Boolean(ph.isCover) });
+            });
+          }
+        });
+        if (found.length > 0) return found.slice(0, 4);
+      }
+      return [];
+    }
+
+    function openSlideMapPhotoLightbox(pointIdx, photoIdx) {
+      if (!deckData.mapData || !Array.isArray(deckData.mapData.points)) return;
+      const p = deckData.mapData.points[pointIdx];
+      const photos = getSlideMapPhotosForPoint(p);
+      const ph = photos[photoIdx || 0];
+      if (!ph || !ph.dataUrl) return;
+      const cap = p.name + (ph.visitDate ? ' (' + ph.visitDate + ')' : '');
+      if (typeof openPhotoLightbox === 'function') openPhotoLightbox(ph.dataUrl, cap);
+    }
+
+    function selectSlideMapProject(idx, activePhotoIdx = 0) {
       if (!deckData.mapData || !Array.isArray(deckData.mapData.points)) return;
       const pts = deckData.mapData.points;
       if (pts.length === 0) return;
@@ -1731,25 +1767,48 @@ function buildStandaloneInteractiveHtmlDocument(payload) {
       const p = pts[slideMapSelectedIdx];
       const unit = esc(deckData.mapData.unitSuffix || deckData.unitText || '');
       const gmapsUrl = \`https://www.google.com/maps/search/?api=1&query=\${p.lat},\${p.lng}\`;
-      const previewHtml = p.previewPhotoUrl
-        ? \`<div style="width:100%; height:118px; border-radius:8px; overflow:hidden; background:#f1f5f9; border:1px solid #e2e8f0; cursor:pointer; position:relative;" onclick="openPhotoLightbox('\${p.previewPhotoUrl}', '\${esc(p.name)} \${p.previewPhotoDate ? '(' + esc(p.previewPhotoDate) + ')' : ''}')">
-             <img src="\${p.previewPhotoUrl}" style="width:100%; height:100%; object-fit:cover; display:block;" alt="Preview">
-             <div style="position:absolute; left:0; right:0; bottom:0; background:linear-gradient(transparent, rgba(15,23,42,0.78)); color:#fff; font-size:10px; padding:4px 8px; display:flex; justify-content:space-between;">
-               <span>📸 \${esc(p.previewPhotoDate || 'ภาพหน้างาน')}</span>
-               <span>🔍 คลิกขยาย</span>
-             </div>
-           </div>\`
-        : '';
+      const photos = getSlideMapPhotosForPoint(p);
+      const safePhotoIdx = Math.max(0, Math.min(activePhotoIdx || 0, Math.max(0, photos.length - 1)));
+      const mainPhoto = photos[safePhotoIdx] || null;
+      const totalPhotos = Math.max(p.previewPhotoCount || 0, photos.length);
 
-      const listHtml = pts.map((item, i) => \`
-        <button type="button" class="map-proj-item-btn \${i === slideMapSelectedIdx ? 'active' : ''}" onclick="selectSlideMapProject(\${i})">
-          <span style="display:flex; align-items:center; gap:6px; min-width:0;">
-            <span style="width:8px; height:8px; border-radius:999px; background:\${esc(item.color || '#0f766e')}; flex-shrink:0;"></span>
-            <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">\${esc(item.name)}</span>
-          </span>
-          <span style="font-size:10px; color:#64748b; flex-shrink:0;">\${Number(item.rate || 0).toFixed(0)}%</span>
-        </button>
-      \`).join('');
+      let previewHtml = '';
+      if (mainPhoto) {
+        const thumbsHtml = photos.length > 1
+          ? \`<div style="display:grid; grid-template-columns:repeat(\${photos.length}, 1fr); gap:4px; margin-top:4px;">\${photos.map((ph, pi) => \`
+              <button type="button" onclick="selectSlideMapProject(\${slideMapSelectedIdx}, \${pi})" style="padding:0; border:\${pi === safePhotoIdx ? '2px solid #4f46e5' : '1px solid #cbd5e1'}; border-radius:6px; overflow:hidden; height:36px; cursor:pointer; background:#f1f5f9;">
+                <img src="\${ph.dataUrl}" style="width:100%; height:100%; object-fit:cover; display:block;" alt="thumb">
+              </button>
+            \`).join('')}</div>\`
+          : '';
+        previewHtml = \`
+          <div>
+            <div style="width:100%; height:136px; border-radius:9px; overflow:hidden; background:#f1f5f9; border:1px solid #e2e8f0; cursor:pointer; position:relative;" onclick="openSlideMapPhotoLightbox(\${slideMapSelectedIdx}, \${safePhotoIdx})">
+              <img src="\${mainPhoto.dataUrl}" style="width:100%; height:100%; object-fit:cover; display:block;" alt="Preview">
+              <div style="position:absolute; left:0; right:0; bottom:0; background:linear-gradient(transparent, rgba(15,23,42,0.8)); color:#fff; font-size:10px; padding:4px 8px; display:flex; justify-content:space-between; align-items:center;">
+                <span>📸 \${esc(mainPhoto.visitDate || 'ภาพหน้างาน')}</span>
+                <span style="background:rgba(0,0,0,0.45); padding:1px 6px; border-radius:999px; font-weight:600;">\${totalPhotos > 1 ? totalPhotos + ' รูป • 🔍 ขยาย' : '🔍 คลิกขยาย'}</span>
+              </div>
+            </div>
+            \${thumbsHtml}
+          </div>
+        \`;
+      } else {
+        previewHtml = \`<div style="width:100%; padding:10px; border-radius:8px; background:#f8fafc; border:1px dashed #cbd5e1; text-align:center; font-size:10.5px; color:#94a3b8;">📷 ยังไม่มีรูปภาพหน้างานสำหรับโครงการนี้</div>\`;
+      }
+
+      const listHtml = pts.map((item, i) => {
+        const hasPic = getSlideMapPhotosForPoint(item).length > 0;
+        return \`
+          <button type="button" class="map-proj-item-btn \${i === slideMapSelectedIdx ? 'active' : ''}" onclick="selectSlideMapProject(\${i}, 0)">
+            <span style="display:flex; align-items:center; gap:6px; min-width:0;">
+              <span style="width:8px; height:8px; border-radius:999px; background:\${esc(item.color || '#0f766e')}; flex-shrink:0;"></span>
+              <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">\${esc(item.name)}</span>
+            </span>
+            <span style="font-size:10px; color:#64748b; flex-shrink:0;">\${hasPic ? '📸 ' : ''}\${Number(item.rate || 0).toFixed(0)}%</span>
+          </button>
+        \`;
+      }).join('');
 
       const inspector = document.getElementById('slideMapInspector');
       if (inspector) {
@@ -1765,6 +1824,15 @@ function buildStandaloneInteractiveHtmlDocument(payload) {
             <div><div style="font-size:9.5px; color:#64748b;">ยอดจริง</div><strong style="color:#059669;">\${fmtNum(p.act)}</strong></div>
             <div><div style="font-size:9.5px; color:#64748b;">โอกาสคงเหลือ</div><strong style="color:#d97706;">\${fmtNum(p.gap)}</strong></div>
             <div><div style="font-size:9.5px; color:#64748b;">% Realized (\${unit})</div><strong style="color:#4338ca;">\${Number(p.rate || 0).toFixed(1)}%</strong></div>
+          </div>
+          <div style="background:#ecfdf5; border:1px solid #a7f3d0; border-radius:8px; padding:7px;">
+            <div style="font-size:10px; font-weight:700; color:#065f46; margin-bottom:4px; display:flex; justify-content:space-between;">
+              <span>📦 สินค้าที่มียอด Actual (\${(p.actualProducts || []).length})</span>
+              <span style="font-weight:500; color:#047857;">\${esc(deckData.mapData.periodLabel || '')}</span>
+            </div>
+            \${Array.isArray(p.actualProducts) && p.actualProducts.length > 0
+              ? \`<div style="max-height:84px; overflow-y:auto; display:flex; flex-direction:column; gap:3px;">\${p.actualProducts.map(ap => \`<div style="display:flex; justify-content:space-between; gap:6px; font-size:10.5px; background:#fff; padding:3px 6px; border-radius:5px; border:1px solid #d1fae5;"><span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#334155;">\${esc(ap.name)}</span><strong style="color:#059669; flex-shrink:0;">\${fmtNum(ap.value)}</strong></div>\`).join('')}</div>\`
+              : '<div style="font-size:10px; color:#64748b;">ไม่มียอด Actual ในช่วงเวลาที่เลือก</div>'}
           </div>
           <a href="\${gmapsUrl}" target="_blank" rel="noopener noreferrer" style="display:inline-flex; align-items:center; justify-content:center; gap:6px; background:#0f766e; color:#fff; text-decoration:none; padding:6px 10px; border-radius:8px; font-size:11px; font-weight:600;">🧭 เปิดนำทาง Google Maps</a>
           <div class="map-proj-list">
