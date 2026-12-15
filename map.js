@@ -209,10 +209,13 @@ function initProjectMapIfNeeded() {
     scrollWheelZoom: true
   });
 
+  const isLocalFileProtocol = typeof window !== 'undefined' && window.location && window.location.protocol === 'file:';
   projectMapTileLayers.street = L.tileLayer(
-    'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+    isLocalFileProtocol
+      ? 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}'
+      : 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
     {
-      attribution: '&copy; OpenStreetMap contributors',
+      attribution: isLocalFileProtocol ? 'Tiles &copy; Esri — World Street Map' : '&copy; OpenStreetMap contributors',
       maxZoom: 19
     }
   );
@@ -1061,7 +1064,7 @@ async function renderOffscreenMapPngForSelectedProjects() {
   const loadTileImage = (tx, ty) => new Promise((resolve) => {
     if (ty < 0 || ty >= maxTileIdx) return resolve(null);
     const wrappedX = ((tx % maxTileIdx) + maxTileIdx) % maxTileIdx;
-    const url = `https://tile.openstreetmap.org/${zoom}/${wrappedX}/${ty}.png`;
+    const url = `https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/${zoom}/${ty}/${wrappedX}`;
 
     const img = new Image();
     img.crossOrigin = 'anonymous';
@@ -1230,7 +1233,7 @@ async function renderOffscreenMapPngForSelectedProjects() {
   ctx.fillStyle = '#64748b';
   ctx.font = '10px Tahoma';
   ctx.textBaseline = 'middle';
-  ctx.fillText('© OpenStreetMap contributors', W - 200, H - 15);
+  ctx.fillText('Tiles © Esri — World Street Map', W - 210, H - 15);
   ctx.restore();
 
   let dataUrl = '';
