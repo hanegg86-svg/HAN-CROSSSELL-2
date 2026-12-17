@@ -1249,6 +1249,12 @@ function collectAvailableChartConfigs() {
     ? ` | ช่วงเวลา: ${dStartLabel === dEndLabel ? dStartLabel : `${dStartLabel} - ${dEndLabel}`}`
     : '';
 
+  const dSubStartLabel = getSelectElementOptionText('dealerSubChartsStartMonthSelect');
+  const dSubEndLabel = getSelectElementOptionText('dealerSubChartsEndMonthSelect');
+  const dealerSubPeriodSuffix = (dSubStartLabel && dSubEndLabel)
+    ? ` | ช่วงเวลา: ${dSubStartLabel === dSubEndLabel ? dSubStartLabel : `${dSubStartLabel} - ${dSubEndLabel}`}`
+    : dealerPeriodSuffix;
+
   const fStartLabel = getSelectElementOptionText('forecastStartSelect');
   const fEndLabel = getSelectElementOptionText('forecastEndSelect');
   const forecastRangeSuffix = (fStartLabel && fEndLabel)
@@ -1278,14 +1284,14 @@ function collectAvailableChartConfigs() {
       id: 'dealerCompProjectChart',
       available: hasParsedRows,
       title: `Ropp vs Dealer Actual ใน Top 10 โครงการ (${dealerUnitText})`,
-      subtitle: `เปรียบเทียบโอกาสและยอดขายจริงรายโครงการสูงสุด 10 อันดับ${dealerPeriodSuffix}`,
+      subtitle: `เปรียบเทียบโอกาสและยอดขายจริงรายโครงการสูงสุด 10 อันดับ${dealerSubPeriodSuffix}`,
       category: 'Actual Performance'
     },
     {
       id: 'dealerCompProductChart',
       available: hasParsedRows,
       title: `Ropp vs Dealer Actual รายกลุ่มสินค้า (${dealerUnitText})`,
-      subtitle: `เปรียบเทียบโอกาสและยอดขายจริงแยกตามกลุ่มสินค้าหลัก${dealerPeriodSuffix}`,
+      subtitle: `เปรียบเทียบโอกาสและยอดขายจริงแยกตามกลุ่มสินค้าหลัก${dealerSubPeriodSuffix}`,
       category: 'Actual Performance'
     },
     {
@@ -1623,8 +1629,11 @@ function renderOffscreenChartPngForSelectedProjects(chartId) {
       _extraPlugins: [bubbleLabelPlugin]
     };
   } else if (chartId === 'dealerCompMonthlyChart' || chartId === 'dealerCompProjectChart' || chartId === 'dealerCompProductChart') {
-    const sMonth = document.getElementById('dealerCompStartMonthSelect');
-    const eMonth = document.getElementById('dealerCompEndMonthSelect');
+    const isSubChart = (chartId === 'dealerCompProjectChart' || chartId === 'dealerCompProductChart');
+    const sMonth = document.getElementById(isSubChart ? 'dealerSubChartsStartMonthSelect' : 'dealerCompStartMonthSelect')
+      || document.getElementById('dealerCompStartMonthSelect');
+    const eMonth = document.getElementById(isSubChart ? 'dealerSubChartsEndMonthSelect' : 'dealerCompEndMonthSelect')
+      || document.getElementById('dealerCompEndMonthSelect');
     const rawStart = sMonth ? parseInt(sMonth.value, 10) : NaN;
     const rawEnd = eMonth ? parseInt(eMonth.value, 10) : NaN;
 

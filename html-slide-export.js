@@ -38,7 +38,7 @@ function collectInteractiveChartsPayload() {
 
   const chartsList = [];
 
-  // 1. กราฟเปรียบเทียบ Dealer Actual รายเดือน + % Realized
+  // 1. กราฟเปรียบเทียบ Dealer Actual รายเดือน + % Realized (ใช้ช่วงเดือนของกราฟรายเดือน)
   if (Array.isArray(allMonthHeadersGlobal) && allMonthHeadersGlobal.length > 0) {
     const sMonth = document.getElementById('dealerCompStartMonthSelect');
     const eMonth = document.getElementById('dealerCompEndMonthSelect');
@@ -52,6 +52,89 @@ function collectInteractiveChartsPayload() {
     const selectedMonthHeaders = allMonthHeadersGlobal.slice(startIdx, endIdx + 1);
     const monthlyRoppArr = new Array(selectedMonthHeaders.length).fill(0);
     const monthlyDealerActArr = new Array(selectedMonthHeaders.length).fill(0);
+
+    parsedDataRowsGlobal.forEach(row => {
+      const projectCode = (row[0] || '').trim();
+      const projectName = (row[1] || row[2] || projectCode || 'ไม่ระบุชื่อโครงการ').trim();
+      const projectKey = projectCode || projectName;
+      const productGroup = (row[4] || 'อื่นๆ').trim();
+
+      if (typeof dealerOnlyActualMaterialNamesSet !== 'undefined' && dealerOnlyActualMaterialNamesSet.has(productGroup)) return;
+      if (typeof isProjectSelectedForPptx === 'function' && !isProjectSelectedForPptx(projectCode, projectName, projectKey)) return;
+      if (selectedDealerCompProducts.size > 0 && !selectedDealerCompProducts.has(productGroup)) return;
+
+      const unitPrice = getUnitPrice(productGroup);
+
+      selectedMonthHeaders.forEach((m, mIdx) => {
+        const rUnit = parseNum(row[m.roppCol]);
+        const rVal = displayMode === 'baht' ? (rUnit * unitPrice) : rUnit;
+        monthlyRoppArr[mIdx] += rVal;
+      });
+    });
+
+    (matchedDealerList || []).forEach(item => {
+      if (typeof isProjectSelectedForPptx === 'function' && !isProjectSelectedForPptx(item.projectId, item.projectName)) return;
+      if (selectedDealerCompProducts.size > 0 && !selectedDealerCompProducts.has(item.productGroup)) return;
+
+      const matchedMIdx = typeof getDealerItemMonthHeaderIndex === 'function'
+        ? getDealerItemMonthHeaderIndex(item, selectedMonthHeaders)
+        : -1;
+      if (matchedMIdx === -1) return;
+
+      const actVal = displayMode === 'baht' ? item.netAmount : item.actual;
+      monthlyDealerActArr[matchedMIdx] += actVal;
+    });
+
+    const sumRopp = monthlyRoppArr.reduce((a, b) => a + b, 0);
+    const sumAct = monthlyDealerActArr.reduce((a, b) => a + b, 0);
+    const ratio = sumRopp > 0 ? ((sumAct / sumRopp) * 100).toFixed(1) : '0.0';
+    const monthlyRateArr = selectedMonthHeaders.map((_, idx) => {
+      const r = monthlyRoppArr[idx] || 0;
+      const a = monthlyDealerActArr[idx] || 0;
+      if (r > 0) return Number(((a / r) * 100).toFixed(1));
+      return a > 0 ? 100 : 0;
+    });
+
+    const monthlyStartLabel = selectedMonthHeaders[0]?.monthYear || '';
+    const monthlyEndLabel = selectedMonthHeaders[selectedMonthHeaders.length - 1]?.monthYear || '';
+    const monthlyRangeText = (monthlyStartLabel && monthlyEndLabel)
+      ? ` • ช่วงเวลา: ${monthlyStartLabel === monthlyEndLabel ? monthlyStartLabel : `${monthlyStartLabel} - ${monthlyEndLabel}`}`
+      : '';
+
+    chartsList.push({
+      id: 'htmlChartMonthly',
+      badge: 'ACTUAL PERFORMANCE',
+      badgeColor: '#059669',
+      title: `Ropp vs Dealer Actual & % Realized รายเดือน (${unitSuffix})`,
+      subtitle: `คลิกที่ชื่อชุดข้อมูลด้านบนกราฟเพื่อเปิด/ปิดการแสดงผล และชี้บนแท่งกราฟเพื่อดูตัวเลขละเอียด${monthlyRangeText}`,
+      insight: `โอกาสรวม (Ropp) ${formatNumber(sumRopp)} ${unitSuffix} | ยอดขายจริง (Actual) ${formatNumber(sumAct)} ${unitSuffix} (Realized ${ratio}%)`,
+      unitSuffix: unitSuffix,
+      chartType: 'combo_monthly',
+      labels: selectedMonthHeaders.map(m => m.monthYear),
+      datasets: [
+        { type: 'bar', label: `โอกาส (Ropp - ${unitSuffix})`, data: monthlyRoppArr, backgroundColor: '#60a5fa', borderRadius: 6, yAxisID: 'y', order: 2 },
+        { type: 'bar', label: `ยอดขายจริง (Actual - ${unitSuffix})`, data: monthlyDealerActArr, backgroundColor: '#059669', borderRadius: 6, yAxisID: 'y', order: 3 },
+        { type: 'line', label: '% Realized', data: monthlyRateArr, borderColor: '#f59e0b', backgroundColor: '#f59e0b', borderWidth: 3, pointRadius: 4, tension: 0.25, fill: false, yAxisID: 'y1', order: 1 }
+      ]
+    });
+
+    // 2 & 3. Top 10 โครงการ และ Top 10 กลุ่มสินค้า (ดึงช่วงเวลาจากตัวกรองอิสระ dealerSubCharts)
+    const subStartEl = document.getElementById('dealerSubChartsStartMonthSelect');
+    const subEndEl = document.getElementById('dealerSubChartsEndMonthSelect');
+    const rawSubStart = subStartEl ? parseInt(subStartEl.value, 10) : NaN;
+    const rawSubEnd = subEndEl ? parseInt(subEndEl.value, 10) : NaN;
+
+    let subStartIdx = !Number.isNaN(rawSubStart) ? rawSubStart : startIdx;
+    let subEndIdx = !Number.isNaN(rawSubEnd) ? rawSubEnd : endIdx;
+    if (subStartIdx > subEndIdx) [subStartIdx, subEndIdx] = [subEndIdx, subStartIdx];
+
+    const subSelectedMonthHeaders = allMonthHeadersGlobal.slice(subStartIdx, subEndIdx + 1);
+    const subStartLabel = subSelectedMonthHeaders[0]?.monthYear || '';
+    const subEndLabel = subSelectedMonthHeaders[subSelectedMonthHeaders.length - 1]?.monthYear || '';
+    const subRangeText = (subStartLabel && subEndLabel)
+      ? ` • ช่วงเวลา: ${subStartLabel === subEndLabel ? subStartLabel : `${subStartLabel} - ${subEndLabel}`}`
+      : '';
+
     const projectRoppMap = {};
     const productRoppMap = {};
 
@@ -68,11 +151,10 @@ function collectInteractiveChartsPayload() {
       const unitPrice = getUnitPrice(productGroup);
       let rowRoppSum = 0;
 
-      selectedMonthHeaders.forEach((m, mIdx) => {
+      subSelectedMonthHeaders.forEach(m => {
         const rUnit = parseNum(row[m.roppCol]);
         const rVal = displayMode === 'baht' ? (rUnit * unitPrice) : rUnit;
         rowRoppSum += rVal;
-        monthlyRoppArr[mIdx] += rVal;
       });
 
       if (!projectRoppMap[projectKey]) {
@@ -91,44 +173,16 @@ function collectInteractiveChartsPayload() {
       if (selectedDealerCompProducts.size > 0 && !selectedDealerCompProducts.has(item.productGroup)) return;
 
       const matchedMIdx = typeof getDealerItemMonthHeaderIndex === 'function'
-        ? getDealerItemMonthHeaderIndex(item, selectedMonthHeaders)
+        ? getDealerItemMonthHeaderIndex(item, subSelectedMonthHeaders)
         : -1;
       if (matchedMIdx === -1) return;
 
       const actVal = displayMode === 'baht' ? item.netAmount : item.actual;
-      monthlyDealerActArr[matchedMIdx] += actVal;
       projectDealerActMap[item.projectId] = (projectDealerActMap[item.projectId] || 0) + actVal;
       if (item.projectName && item.projectName !== '-') {
         projectDealerNameMap[item.projectId] = item.projectName;
       }
       productDealerActMap[item.productGroup] = (productDealerActMap[item.productGroup] || 0) + actVal;
-    });
-
-    const sumRopp = monthlyRoppArr.reduce((a, b) => a + b, 0);
-    const sumAct = monthlyDealerActArr.reduce((a, b) => a + b, 0);
-    const ratio = sumRopp > 0 ? ((sumAct / sumRopp) * 100).toFixed(1) : '0.0';
-    const monthlyRateArr = selectedMonthHeaders.map((_, idx) => {
-      const r = monthlyRoppArr[idx] || 0;
-      const a = monthlyDealerActArr[idx] || 0;
-      if (r > 0) return Number(((a / r) * 100).toFixed(1));
-      return a > 0 ? 100 : 0;
-    });
-
-    chartsList.push({
-      id: 'htmlChartMonthly',
-      badge: 'ACTUAL PERFORMANCE',
-      badgeColor: '#059669',
-      title: `Ropp vs Dealer Actual & % Realized รายเดือน (${unitSuffix})`,
-      subtitle: 'คลิกที่ชื่อชุดข้อมูลด้านบนกราฟเพื่อเปิด/ปิดการแสดงผล และชี้บนแท่งกราฟเพื่อดูตัวเลขละเอียด',
-      insight: `โอกาสรวม (Ropp) ${formatNumber(sumRopp)} ${unitSuffix} | ยอดขายจริง (Actual) ${formatNumber(sumAct)} ${unitSuffix} (Realized ${ratio}%)`,
-      unitSuffix: unitSuffix,
-      chartType: 'combo_monthly',
-      labels: selectedMonthHeaders.map(m => m.monthYear),
-      datasets: [
-        { type: 'bar', label: `โอกาส (Ropp - ${unitSuffix})`, data: monthlyRoppArr, backgroundColor: '#60a5fa', borderRadius: 6, yAxisID: 'y', order: 2 },
-        { type: 'bar', label: `ยอดขายจริง (Actual - ${unitSuffix})`, data: monthlyDealerActArr, backgroundColor: '#059669', borderRadius: 6, yAxisID: 'y', order: 3 },
-        { type: 'line', label: '% Realized', data: monthlyRateArr, borderColor: '#f59e0b', backgroundColor: '#f59e0b', borderWidth: 3, pointRadius: 4, tension: 0.25, fill: false, yAxisID: 'y1', order: 1 }
-      ]
     });
 
     // 2. Top 10 โครงการ
@@ -146,7 +200,7 @@ function collectInteractiveChartsPayload() {
         badge: 'ACTUAL PERFORMANCE',
         badgeColor: '#059669',
         title: `Ropp vs Dealer Actual ใน Top 10 โครงการ (${unitSuffix})`,
-        subtitle: 'เปรียบเทียบโอกาสขายกับยอดขายจริงผ่านผู้แทนจำหน่ายใน 10 โครงการหลัก',
+        subtitle: `เปรียบเทียบโอกาสขายกับยอดขายจริงผ่านผู้แทนจำหน่ายใน 10 โครงการหลัก${subRangeText}`,
         insight: `โครงการอันดับ 1: "${topProjList[0].name}" — ยอดขายจริง ${formatNumber(topProjList[0].dealerAct)} ${unitSuffix} จากโอกาส ${formatNumber(topProjList[0].ropp)} ${unitSuffix}`,
         unitSuffix: unitSuffix,
         chartType: 'bar_vertical',
@@ -174,7 +228,7 @@ function collectInteractiveChartsPayload() {
         badge: 'ACTUAL PERFORMANCE',
         badgeColor: '#059669',
         title: `Ropp vs Dealer Actual รายกลุ่มสินค้า (${unitSuffix})`,
-        subtitle: 'เปรียบเทียบโอกาสและยอดขายจริงแยกตามกลุ่มสินค้าสูงสุด 10 อันดับ',
+        subtitle: `เปรียบเทียบโอกาสและยอดขายจริงแยกตามกลุ่มสินค้าสูงสุด 10 อันดับ${subRangeText}`,
         insight: `กลุ่มสินค้าหลักอันดับ 1: "${topProdList[0].name}" — ยอดขายจริง ${formatNumber(topProdList[0].dealerAct)} ${unitSuffix}`,
         unitSuffix: unitSuffix,
         chartType: 'bar_horizontal',
