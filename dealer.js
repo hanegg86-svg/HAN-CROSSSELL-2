@@ -227,6 +227,60 @@ function processDealerCSV(rows) {
   }
 }
 
+// ==========================================
+// ตัวกรองช่วงเวลาอิสระเฉพาะแท็บ ยอดขายรายโครงการ (Actual / Dealer)
+// (แยกออกจากช่วงเวลาภาพรวมด้านบนอย่างสมบูรณ์)
+// ==========================================
+let selectedDealerStartMonthIdx = null;
+let selectedDealerEndMonthIdx = null;
+
+function getEffectiveDealerMonthRange() {
+  const total = Array.isArray(allMonthHeadersGlobal) ? allMonthHeadersGlobal.length : 0;
+  if (total === 0) {
+    return { startIdx: 0, endIdx: -1, isFullRange: true };
+  }
+  let s = (selectedDealerStartMonthIdx === null || selectedDealerStartMonthIdx === undefined || selectedDealerStartMonthIdx < 0 || selectedDealerStartMonthIdx >= total)
+    ? 0
+    : selectedDealerStartMonthIdx;
+  let e = (selectedDealerEndMonthIdx === null || selectedDealerEndMonthIdx === undefined || selectedDealerEndMonthIdx < 0 || selectedDealerEndMonthIdx >= total)
+    ? total - 1
+    : selectedDealerEndMonthIdx;
+  if (e < s) {
+    const tmp = s; s = e; e = tmp;
+  }
+  return { startIdx: s, endIdx: e, isFullRange: (s === 0 && e === total - 1) };
+}
+
+function isDealerItemInDealerMonthRange(item) {
+  if (!Array.isArray(allMonthHeadersGlobal) || allMonthHeadersGlobal.length === 0) return true;
+  const { startIdx, endIdx, isFullRange } = getEffectiveDealerMonthRange();
+  if (isFullRange) return true;
+  if (endIdx < startIdx) return false;
+
+  const targetHeaders = allMonthHeadersGlobal.slice(startIdx, endIdx + 1);
+  if (typeof getDealerItemMonthHeaderIndex === 'function') {
+    return getDealerItemMonthHeaderIndex(item, targetHeaders) !== -1;
+  }
+
+  const mNum = parseInt(item.month, 10);
+  const yNum = parseInt(item.year, 10);
+  if (isNaN(mNum) || isNaN(yNum)) return true;
+  const normY = yNum > 2400 ? yNum - 543 : yNum;
+  return targetHeaders.some(h => h.parsedDate && h.parsedDate.year === normY && h.parsedDate.month === mNum);
+}
+
+function resetDealerCompMonthRange() {
+  if (!Array.isArray(allMonthHeadersGlobal) || allMonthHeadersGlobal.length === 0) return;
+  selectedDealerStartMonthIdx = 0;
+  selectedDealerEndMonthIdx = allMonthHeadersGlobal.length - 1;
+  const sMonth = document.getElementById('dealerCompStartMonthSelect');
+  const eMonth = document.getElementById('dealerCompEndMonthSelect');
+  if (sMonth) sMonth.value = '0';
+  if (eMonth) eMonth.value = String(allMonthHeadersGlobal.length - 1);
+  updateDealerComparisonCharts();
+  renderDealerTable();
+}
+
 function getFilteredDealerItems() {
   const searchTerm = (document.getElementById('dealerSearchInput')?.value || '').toLowerCase().trim();
   const selectedYear = document.getElementById('dealerYearFilter')?.value || 'all';
@@ -237,7 +291,7 @@ function getFilteredDealerItems() {
       const matchProj = item.projectId === selectedMasterProject || item.projectName === selectedMasterProject;
       if (!matchProj) return false;
     }
-    if (typeof isDealerItemInMasterMonthRange === 'function' && !isDealerItemInMasterMonthRange(item)) {
+    if (!isDealerItemInDealerMonthRange(item)) {
       return false;
     }
     if (selectedYear !== 'all' && item.year !== selectedYear) return false;
@@ -353,10 +407,7 @@ function initDealerComparisonControls() {
     sMonth.innerHTML = opts;
     eMonth.innerHTML = opts;
 
-    const { startIdx, endIdx } = typeof getEffectiveMasterMonthRange === 'function'
-      ? getEffectiveMasterMonthRange()
-      : { startIdx: 0, endIdx: allMonthHeadersGlobal.length - 1 };
-
+    const { startIdx, endIdx } = getEffectiveDealerMonthRange();
     sMonth.value = String(startIdx);
     eMonth.value = String(endIdx);
   }
@@ -381,22 +432,11 @@ function handleDealerCompMonthRangeChange(e) {
     }
   }
 
-  // ซิงค์ช่วงเดือนกลับไปยัง Master Period Filter บน Header และอัปเดตทั้ง Dashboard (Two-way Sync)
-  selectedMasterStartMonthIdx = startIdx;
-  selectedMasterEndMonthIdx = endIdx;
-
-  const masterStartEl = document.getElementById('masterStartMonthSelect');
-  const masterEndEl = document.getElementById('masterEndMonthSelect');
-  if (masterStartEl) masterStartEl.value = String(startIdx);
-  if (masterEndEl) masterEndEl.value = String(endIdx);
-
-  if (typeof salesRawRows !== 'undefined' && salesRawRows && typeof processSalesCSV === 'function') {
-    processSalesCSV(salesRawRows);
-  } else {
-    updateDealerComparisonCharts();
-    if (typeof updateKpiSummary === 'function') updateKpiSummary();
-    renderDealerTable();
-  }
+  // อัปเดตเฉพาะช่วงเวลาของแท็บยอดขายรายโครงการ (แยกอิสระจากตัวกรองภาพรวมด้านบน)
+  selectedDealerStartMonthIdx = startIdx;
+  selectedDealerEndMonthIdx = endIdx;
+  updateDealerComparisonCharts();
+  renderDealerTable();
 }
 
 function renderDealerCompProductCheckboxes() {
@@ -778,3 +818,6 @@ function updateDealerComparisonCharts() {
 }
 
 window.syncDealerCompProductGroups = syncDealerCompProductGroups;
+window.resetDealerCompMonthRange = resetDealerCompMonthRange;
+window.getEffectiveDealerMonthRange = getEffectiveDealerMonthRange;
+window.isDealerItemInDealerMonthRange = isDealerItemInDealerMonthRange;

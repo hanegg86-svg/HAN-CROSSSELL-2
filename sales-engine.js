@@ -190,17 +190,8 @@ function populateMasterMonthSelects() {
 }
 
 function syncMasterPeriodToDealerComparisonSelects() {
-  const dStart = document.getElementById('dealerCompStartMonthSelect');
-  const dEnd = document.getElementById('dealerCompEndMonthSelect');
-  if (!dStart || !dEnd || !allMonthHeadersGlobal || allMonthHeadersGlobal.length === 0) return;
-
-  const { startIdx, endIdx } = getEffectiveMasterMonthRange();
-  if (dStart.querySelector(`option[value="${startIdx}"]`)) {
-    dStart.value = String(startIdx);
-  }
-  if (dEnd.querySelector(`option[value="${endIdx}"]`)) {
-    dEnd.value = String(endIdx);
-  }
+  // แยกตัวกรองช่วงเวลาภาพรวมกับยอดขายรายโครงการออกจากกัน ไม่ซิงค์ทับค่าของแท็บยอดขายรายโครงการ
+  return;
 }
 
 function handleMasterMonthRangeChange(e) {
