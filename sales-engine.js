@@ -3508,11 +3508,339 @@ document.addEventListener('click', (e) => {
 });
 
 // ==========================================
+// บันทึกและกู้คืนค่าตัวกรองทั้งหมดอัตโนมัติ (Filter State Persistence)
+// จำค่าการเลือกทุก Filter + แท็บล่าสุดไว้ใน localStorage เพื่อเปิดกลับมาเหมือนเดิมทุกครั้ง
+// ==========================================
+const FILTER_PERSISTENCE_KEY = 'sales_analytics_saved_filters_v1';
+let isRestoringSavedFilters = false;
+let _saveFilterStateTimer = null;
+
+function _hasSelectOption(selectEl, val) {
+  if (!selectEl || val === null || val === undefined) return false;
+  const target = String(val);
+  return Array.from(selectEl.options || []).some(opt => String(opt.value) === target);
+}
+
+function _clampMonthIdx(val, maxIdx) {
+  if (val === null || val === undefined || val === '' || isNaN(Number(val))) return null;
+  return Math.max(0, Math.min(maxIdx, Number(val)));
+}
+
+function loadSavedFilterState() {
+  try {
+    const raw = localStorage.getItem(FILTER_PERSISTENCE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return (parsed && typeof parsed === 'object') ? parsed : null;
+  } catch (err) {
+    return null;
+  }
+}
+
+function collectCurrentFilterState() {
+  const activeTabBtn = document.querySelector('.dash-tab-btn.active');
+  const activeTab = activeTabBtn ? (activeTabBtn.getAttribute('data-tab') || 'overview') : 'overview';
+
+  const dealerGroups = (typeof allDealerCompProductGroups !== 'undefined' && Array.isArray(allDealerCompProductGroups) && allDealerCompProductGroups.length > 0)
+    ? allDealerCompProductGroups
+    : (Array.isArray(allForecastProductGroups) ? allForecastProductGroups : []);
+
+  const forecastGroups = Array.isArray(allForecastProductGroups) ? allForecastProductGroups : [];
+
+  return {
+    v: 1,
+    savedAt: Date.now(),
+    activeTab: activeTab,
+    // Master Header Filters
+    masterProject: typeof selectedMasterProject !== 'undefined' ? selectedMasterProject : 'all',
+    displayMode: typeof displayMode !== 'undefined' ? displayMode : 'baht',
+    masterStartIdx: typeof selectedMasterStartMonthIdx !== 'undefined' ? selectedMasterStartMonthIdx : null,
+    masterEndIdx: typeof selectedMasterEndMonthIdx !== 'undefined' ? selectedMasterEndMonthIdx : null,
+    // Map Filters
+    mapStartIdx: typeof selectedMapStartMonthIdx !== 'undefined' ? selectedMapStartMonthIdx : null,
+    mapEndIdx: typeof selectedMapEndMonthIdx !== 'undefined' ? selectedMapEndMonthIdx : null,
+    mapSearch: document.getElementById('mapSearchInput')?.value || '',
+    // Overview Project Table Filters
+    overviewTableStartIdx: typeof selectedOverviewTableStartMonthIdx !== 'undefined' ? selectedOverviewTableStartMonthIdx : null,
+    overviewTableEndIdx: typeof selectedOverviewTableEndMonthIdx !== 'undefined' ? selectedOverviewTableEndMonthIdx : null,
+    projectSearch: document.getElementById('projectSearchInput')?.value || '',
+    // Inactive Table Filters
+    inactiveSearch: document.getElementById('inactiveSearchInput')?.value || '',
+    inactiveMonthFilter: document.getElementById('inactiveMonthFilter')?.value || 'all',
+    // Dealer / Actual Tab Filters
+    dealerStartIdx: typeof selectedDealerStartMonthIdx !== 'undefined' ? selectedDealerStartMonthIdx : null,
+    dealerEndIdx: typeof selectedDealerEndMonthIdx !== 'undefined' ? selectedDealerEndMonthIdx : null,
+    dealerSubStartIdx: typeof selectedDealerSubChartsStartMonthIdx !== 'undefined' ? selectedDealerSubChartsStartMonthIdx : null,
+    dealerSubEndIdx: typeof selectedDealerSubChartsEndMonthIdx !== 'undefined' ? selectedDealerSubChartsEndMonthIdx : null,
+    dealerCompProducts: {
+      isAll: dealerGroups.length === 0 || (selectedDealerCompProducts && selectedDealerCompProducts.size >= dealerGroups.length),
+      items: selectedDealerCompProducts ? Array.from(selectedDealerCompProducts) : []
+    },
+    dealerYear: document.getElementById('dealerYearFilter')?.value || 'all',
+    dealerMonth: document.getElementById('dealerMonthFilter')?.value || 'all',
+    dealerSearch: document.getElementById('dealerSearchInput')?.value || '',
+    // Forecast Tab Filters
+    forecastDisplayMode: typeof forecastDisplayMode !== 'undefined' ? forecastDisplayMode : 'baht',
+    matrixDisplayMode: typeof matrixDisplayMode !== 'undefined' ? matrixDisplayMode : 'baht',
+    forecastOnlyDealerActual: typeof forecastOnlyDealerActual !== 'undefined' ? Boolean(forecastOnlyDealerActual) : false,
+    forecastStart: document.getElementById('forecastStartSelect')?.value ?? '',
+    forecastEnd: document.getElementById('forecastEndSelect')?.value ?? '',
+    forecastSingleMonth: document.getElementById('forecastProjectSingleMonthSelect')?.value ?? '',
+    matrixMonth: document.getElementById('matrixMonthSelect')?.value ?? '',
+    matrixSearch: document.getElementById('matrixSearchInput')?.value || '',
+    forecastProducts: {
+      isAll: forecastGroups.length === 0 || (selectedForecastProducts && selectedForecastProducts.size >= forecastGroups.length),
+      items: selectedForecastProducts ? Array.from(selectedForecastProducts) : []
+    }
+  };
+}
+
+function saveFilterStateNow() {
+  if (isRestoringSavedFilters) return;
+  try {
+    const snapshot = collectCurrentFilterState();
+    localStorage.setItem(FILTER_PERSISTENCE_KEY, JSON.stringify(snapshot));
+  } catch (err) {
+    // ข้ามกรณี localStorage เต็มหรือถูกปิด
+  }
+}
+
+function scheduleSaveFilterState() {
+  if (isRestoringSavedFilters) return;
+  if (_saveFilterStateTimer) clearTimeout(_saveFilterStateTimer);
+  _saveFilterStateTimer = setTimeout(() => {
+    _saveFilterStateTimer = null;
+    saveFilterStateNow();
+  }, 120);
+}
+
+function preApplySavedFiltersBeforeDataLoad(saved) {
+  if (!saved || typeof saved !== 'object') return;
+  if (saved.displayMode === 'baht' || saved.displayMode === 'unit') {
+    displayMode = saved.displayMode;
+    const el = document.getElementById('unitDisplayModeSelect');
+    if (el) el.value = displayMode;
+  }
+  if (saved.forecastDisplayMode === 'baht' || saved.forecastDisplayMode === 'unit') {
+    forecastDisplayMode = saved.forecastDisplayMode;
+    const el = document.getElementById('forecastUnitDisplayModeSelect');
+    if (el) el.value = forecastDisplayMode;
+  }
+  if (saved.matrixDisplayMode === 'baht' || saved.matrixDisplayMode === 'unit') {
+    matrixDisplayMode = saved.matrixDisplayMode;
+    const el = document.getElementById('matrixUnitDisplayModeSelect');
+    if (el) el.value = matrixDisplayMode;
+  }
+  if (typeof saved.forecastOnlyDealerActual === 'boolean') {
+    forecastOnlyDealerActual = saved.forecastOnlyDealerActual;
+    const el = document.getElementById('forecastOnlyDealerActualCheckbox');
+    if (el) el.checked = forecastOnlyDealerActual;
+  }
+  if (typeof saved.masterProject === 'string' && saved.masterProject.trim()) {
+    selectedMasterProject = saved.masterProject;
+  }
+  if (saved.masterStartIdx !== undefined) selectedMasterStartMonthIdx = saved.masterStartIdx;
+  if (saved.masterEndIdx !== undefined) selectedMasterEndMonthIdx = saved.masterEndIdx;
+  if (saved.overviewTableStartIdx !== undefined) selectedOverviewTableStartMonthIdx = saved.overviewTableStartIdx;
+  if (saved.overviewTableEndIdx !== undefined) selectedOverviewTableEndMonthIdx = saved.overviewTableEndIdx;
+  if (typeof selectedMapStartMonthIdx !== 'undefined' && saved.mapStartIdx !== undefined) {
+    selectedMapStartMonthIdx = saved.mapStartIdx;
+  }
+  if (typeof selectedMapEndMonthIdx !== 'undefined' && saved.mapEndIdx !== undefined) {
+    selectedMapEndMonthIdx = saved.mapEndIdx;
+  }
+  if (typeof selectedDealerStartMonthIdx !== 'undefined' && saved.dealerStartIdx !== undefined) {
+    selectedDealerStartMonthIdx = saved.dealerStartIdx;
+  }
+  if (typeof selectedDealerEndMonthIdx !== 'undefined' && saved.dealerEndIdx !== undefined) {
+    selectedDealerEndMonthIdx = saved.dealerEndIdx;
+  }
+  if (typeof selectedDealerSubChartsStartMonthIdx !== 'undefined' && saved.dealerSubStartIdx !== undefined) {
+    selectedDealerSubChartsStartMonthIdx = saved.dealerSubStartIdx;
+  }
+  if (typeof selectedDealerSubChartsEndMonthIdx !== 'undefined' && saved.dealerSubEndIdx !== undefined) {
+    selectedDealerSubChartsEndMonthIdx = saved.dealerSubEndIdx;
+  }
+}
+
+function postApplySavedFiltersAfterDataLoad(saved) {
+  if (!saved || typeof saved !== 'object') return;
+  const maxMonthIdx = (Array.isArray(allMonthHeadersGlobal) && allMonthHeadersGlobal.length > 0)
+    ? (allMonthHeadersGlobal.length - 1)
+    : 0;
+
+  // 1. Master Project
+  const masterProjEl = document.getElementById('masterProjectSelect');
+  if (masterProjEl && saved.masterProject && _hasSelectOption(masterProjEl, saved.masterProject)) {
+    selectedMasterProject = saved.masterProject;
+    masterProjEl.value = saved.masterProject;
+  } else if (masterProjEl) {
+    selectedMasterProject = 'all';
+    masterProjEl.value = 'all';
+  }
+
+  // 2. Clamp month ranges safely
+  if (allMonthHeadersGlobal.length > 0) {
+    selectedMasterStartMonthIdx = _clampMonthIdx(saved.masterStartIdx, maxMonthIdx);
+    selectedMasterEndMonthIdx = _clampMonthIdx(saved.masterEndIdx, maxMonthIdx);
+    populateMasterMonthSelects();
+
+    selectedOverviewTableStartMonthIdx = _clampMonthIdx(saved.overviewTableStartIdx, maxMonthIdx);
+    selectedOverviewTableEndMonthIdx = _clampMonthIdx(saved.overviewTableEndIdx, maxMonthIdx);
+    populateOverviewTableMonthSelects();
+
+    if (typeof selectedMapStartMonthIdx !== 'undefined') {
+      selectedMapStartMonthIdx = _clampMonthIdx(saved.mapStartIdx, maxMonthIdx);
+      selectedMapEndMonthIdx = _clampMonthIdx(saved.mapEndIdx, maxMonthIdx);
+      if (typeof populateMapMonthSelects === 'function') populateMapMonthSelects();
+    }
+
+    if (typeof selectedDealerStartMonthIdx !== 'undefined') {
+      selectedDealerStartMonthIdx = _clampMonthIdx(saved.dealerStartIdx, maxMonthIdx);
+      selectedDealerEndMonthIdx = _clampMonthIdx(saved.dealerEndIdx, maxMonthIdx);
+    }
+    if (typeof selectedDealerSubChartsStartMonthIdx !== 'undefined') {
+      selectedDealerSubChartsStartMonthIdx = _clampMonthIdx(saved.dealerSubStartIdx, maxMonthIdx);
+      selectedDealerSubChartsEndMonthIdx = _clampMonthIdx(saved.dealerSubEndIdx, maxMonthIdx);
+    }
+  }
+
+  // 3. Text & Select filters across tabs
+  const setValIfPresent = (id, val) => {
+    const el = document.getElementById(id);
+    if (el && typeof val === 'string') el.value = val;
+  };
+  const setSelectIfValid = (id, val) => {
+    const el = document.getElementById(id);
+    if (el && val !== null && val !== undefined && val !== '' && _hasSelectOption(el, val)) {
+      el.value = String(val);
+    }
+  };
+
+  setValIfPresent('mapSearchInput', saved.mapSearch);
+  setValIfPresent('projectSearchInput', saved.projectSearch);
+  setValIfPresent('inactiveSearchInput', saved.inactiveSearch);
+  setSelectIfValid('inactiveMonthFilter', saved.inactiveMonthFilter);
+
+  setSelectIfValid('dealerYearFilter', saved.dealerYear);
+  setSelectIfValid('dealerMonthFilter', saved.dealerMonth);
+  setValIfPresent('dealerSearchInput', saved.dealerSearch);
+
+  // 4. Dealer Comparison Product Checkboxes & Month Selects
+  const dStartEl = document.getElementById('dealerCompStartMonthSelect');
+  const dEndEl = document.getElementById('dealerCompEndMonthSelect');
+  if (dStartEl && dEndEl && typeof getEffectiveDealerMonthRange === 'function') {
+    const { startIdx, endIdx } = getEffectiveDealerMonthRange();
+    if (_hasSelectOption(dStartEl, startIdx)) dStartEl.value = String(startIdx);
+    if (_hasSelectOption(dEndEl, endIdx)) dEndEl.value = String(endIdx);
+  }
+  if (typeof populateDealerSubChartsMonthSelects === 'function') {
+    populateDealerSubChartsMonthSelects();
+  }
+  if (saved.dealerCompProducts && saved.dealerCompProducts.isAll === false && Array.isArray(saved.dealerCompProducts.items)) {
+    const availGroups = new Set(
+      (typeof allDealerCompProductGroups !== 'undefined' && allDealerCompProductGroups.length > 0)
+        ? allDealerCompProductGroups
+        : allForecastProductGroups
+    );
+    selectedDealerCompProducts = new Set(saved.dealerCompProducts.items.filter(p => availGroups.has(p)));
+    if (typeof renderDealerCompProductCheckboxes === 'function') renderDealerCompProductCheckboxes();
+  }
+
+  // 5. Forecast Tab Selects & Product Checkboxes
+  setSelectIfValid('forecastStartSelect', saved.forecastStart);
+  setSelectIfValid('forecastEndSelect', saved.forecastEnd);
+  setSelectIfValid('forecastProjectSingleMonthSelect', saved.forecastSingleMonth);
+  setSelectIfValid('matrixMonthSelect', saved.matrixMonth);
+  setValIfPresent('matrixSearchInput', saved.matrixSearch);
+
+  if (saved.forecastProducts && saved.forecastProducts.isAll === false && Array.isArray(saved.forecastProducts.items)) {
+    const availF = new Set(allForecastProductGroups || []);
+    selectedForecastProducts = new Set(saved.forecastProducts.items.filter(p => availF.has(p)));
+    if (typeof renderForecastProductCheckboxes === 'function') renderForecastProductCheckboxes();
+  }
+
+  // 6. Re-render all views with restored filters
+  updateUIUnitLabels();
+  applyMasterProjectFilter();
+  if (typeof updateDealerComparisonCharts === 'function') updateDealerComparisonCharts();
+  if (typeof renderDealerTable === 'function') renderDealerTable();
+  if (typeof updateForecastProductChart === 'function') updateForecastProductChart();
+  if (typeof updateForecastProjectChart === 'function') updateForecastProjectChart();
+  if (typeof updateForecastMatrix === 'function') updateForecastMatrix();
+  if (typeof renderProjectMap === 'function') renderProjectMap();
+  updateActiveFilterStrip();
+
+  // 7. Restore last active tab
+  if (saved.activeTab && typeof switchDashboardTab === 'function') {
+    switchDashboardTab(saved.activeTab);
+  }
+}
+
+function attachAutoFilterPersistenceListeners() {
+  const filterControlIds = new Set([
+    'masterProjectSelect', 'unitDisplayModeSelect', 'masterStartMonthSelect', 'masterEndMonthSelect',
+    'mapStartMonthSelect', 'mapEndMonthSelect', 'mapSearchInput',
+    'overviewTableStartMonthSelect', 'overviewTableEndMonthSelect', 'projectSearchInput',
+    'inactiveSearchInput', 'inactiveMonthFilter',
+    'dealerCompStartMonthSelect', 'dealerCompEndMonthSelect',
+    'dealerSubChartsStartMonthSelect', 'dealerSubChartsEndMonthSelect',
+    'dealerYearFilter', 'dealerMonthFilter', 'dealerSearchInput',
+    'forecastUnitDisplayModeSelect', 'matrixUnitDisplayModeSelect', 'forecastOnlyDealerActualCheckbox',
+    'forecastStartSelect', 'forecastEndSelect', 'forecastProjectSingleMonthSelect',
+    'matrixMonthSelect', 'matrixSearchInput'
+  ]);
+
+  document.addEventListener('change', (e) => {
+    const t = e.target;
+    if (!t) return;
+    if (filterControlIds.has(t.id) || t.closest('#dealerCompProductCheckboxList') || t.closest('#forecastProductCheckboxList')) {
+      scheduleSaveFilterState();
+    }
+  }, true);
+
+  document.addEventListener('input', (e) => {
+    const t = e.target;
+    if (t && filterControlIds.has(t.id)) {
+      scheduleSaveFilterState();
+    }
+  }, true);
+
+  document.addEventListener('click', (e) => {
+    const btn = e.target?.closest?.('button');
+    if (!btn) return;
+    if (
+      btn.classList.contains('dash-tab-btn') ||
+      btn.closest('#overviewTablePeriodBar') ||
+      btn.closest('#mapPeriodFilterBar') ||
+      btn.closest('#dealerSubChartsPeriodBar') ||
+      btn.closest('#dealerCompProductDropdownMenu') ||
+      btn.closest('#forecastProductDropdownMenu') ||
+      (btn.getAttribute('onclick') || '').includes('reset') ||
+      (btn.getAttribute('onclick') || '').includes('selectAll')
+    ) {
+      scheduleSaveFilterState();
+    }
+  }, true);
+
+  window.addEventListener('beforeunload', saveFilterStateNow);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') saveFilterStateNow();
+  });
+}
+
+// ==========================================
 // Initialization & Global Event Listeners
 // ==========================================
 async function initializeSalesEngineApp() {
   ensureMergeAndBackupModalsExist();
   installWeeklySiteVisitMonthFilterHooks();
+
+  const savedFilterSnapshot = loadSavedFilterState();
+  isRestoringSavedFilters = true;
+  if (savedFilterSnapshot) {
+    preApplySavedFiltersBeforeDataLoad(savedFilterSnapshot);
+  }
 
   try {
     await initIndexedDB();
@@ -3557,10 +3885,17 @@ async function initializeSalesEngineApp() {
       await loadSiteVisitLogsFromDB();
     }
 
+    if (savedFilterSnapshot) {
+      postApplySavedFiltersAfterDataLoad(savedFilterSnapshot);
+    }
+
     updateDataReadinessStrip();
     updateActiveFilterStrip();
   } catch (err) {
     console.error('DB Initialization error:', err);
+  } finally {
+    isRestoringSavedFilters = false;
+    attachAutoFilterPersistenceListeners();
   }
 
   const masterProjectSelect = document.getElementById('masterProjectSelect');
@@ -3803,3 +4138,5 @@ if (document.readyState === 'loading') {
 window.handleOverviewTableMonthRangeChange = handleOverviewTableMonthRangeChange;
 window.resetOverviewTableMonthRange = resetOverviewTableMonthRange;
 window.populateOverviewTableMonthSelects = populateOverviewTableMonthSelects;
+window.saveFilterStateNow = saveFilterStateNow;
+window.loadSavedFilterState = loadSavedFilterState;
