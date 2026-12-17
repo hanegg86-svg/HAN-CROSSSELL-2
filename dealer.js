@@ -532,9 +532,7 @@ function updateDealerComparisonCharts() {
   if (!parsedDataRowsGlobal || parsedDataRowsGlobal.length === 0) return;
   const unitSuffix = getUnitSuffix();
 
-  const { startIdx, endIdx } = typeof getEffectiveMasterMonthRange === 'function'
-    ? getEffectiveMasterMonthRange()
-    : { startIdx: 0, endIdx: allMonthHeadersGlobal.length - 1 };
+  const { startIdx, endIdx } = getEffectiveDealerMonthRange();
 
   const selectedMonthHeaders = allMonthHeadersGlobal.slice(startIdx, endIdx + 1);
 
