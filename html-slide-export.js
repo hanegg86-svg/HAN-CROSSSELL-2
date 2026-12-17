@@ -1174,6 +1174,61 @@ function buildStandaloneInteractiveHtmlDocument(payload) {
       color: #312e81;
       font-weight: 700;
     }
+
+    /* Inline Edit Mode Styles */
+    .tb-btn.edit-active {
+      background: #f59e0b;
+      border-color: #d97706;
+      color: #ffffff;
+    }
+    .tb-btn.save-btn {
+      background: #059669;
+      border-color: #047857;
+      color: #ffffff;
+    }
+    .tb-btn.save-btn:hover {
+      background: #047857;
+    }
+    .edit-mode-banner {
+      display: none;
+      background: #fef3c7;
+      color: #92400e;
+      border-bottom: 1px solid #fcd34d;
+      padding: 6px 16px;
+      font-size: 12px;
+      font-weight: 600;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    body.edit-mode-active .edit-mode-banner {
+      display: flex;
+    }
+    body.edit-mode-active [data-edit-id],
+    body.edit-mode-active [data-onepage-field] {
+      outline: 1.5px dashed #f59e0b;
+      outline-offset: 2px;
+      border-radius: 6px;
+      cursor: text;
+      transition: background-color 0.15s ease, outline-color 0.15s ease;
+    }
+    body.edit-mode-active [data-edit-id]:hover,
+    body.edit-mode-active [data-onepage-field]:hover {
+      background-color: rgba(254, 243, 199, 0.45);
+    }
+    body.edit-mode-active [data-edit-id]:focus,
+    body.edit-mode-active [data-onepage-field]:focus {
+      outline: 2px solid #4f46e5;
+      background-color: rgba(255, 255, 255, 0.96);
+      color: #0f172a;
+    }
+    body.edit-mode-active .cover-slide [data-edit-id]:focus {
+      background-color: rgba(15, 23, 42, 0.85);
+      color: #ffffff;
+    }
+    @media print {
+      .edit-mode-banner { display: none !important; }
+    }
   </style>
 </head>
 <body>
@@ -1188,12 +1243,21 @@ function buildStandaloneInteractiveHtmlDocument(payload) {
       <button type="button" class="tb-btn" id="btnPrevSlide" onclick="prevSlide()">◀ ก่อนหน้า</button>
       <span class="slide-counter-pill" id="slideCounterPill">1 / 1</span>
       <button type="button" class="tb-btn primary" id="btnNextSlide" onclick="nextSlide()">ถัดไป ▶</button>
+      <button type="button" class="tb-btn" id="btnToggleEditMode" onclick="toggleEditMode()" title="เปิด/ปิดโหมดแก้ไขข้อความบนสไลด์">✏️ แก้ไข</button>
+      <button type="button" class="tb-btn save-btn" id="btnSaveEditedHtml" onclick="saveEditedHtmlDeck()" style="display:none;" title="บันทึกการแก้ไขเป็นไฟล์ HTML ใหม่">💾 บันทึก HTML ใหม่</button>
       <button type="button" class="tb-btn" onclick="openSlideGridModal()" title="ดูสารบัญสไลด์ทั้งหมด">📑 สารบัญ</button>
       <button type="button" class="tb-btn" onclick="toggleDeckFullscreen()" title="ขยายเต็มจอ">⛶ เต็มจอ</button>
       <button type="button" class="tb-btn" onclick="window.print()" title="พิมพ์หรือบันทึกเป็น PDF">🖨️ พิมพ์</button>
     </div>
   </div>
   <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
+  <div class="edit-mode-banner" id="editModeBanner">
+    <span>✏️ โหมดแก้ไขข้อความเปิดอยู่ — คลิกแก้ข้อความบนสไลด์ (หัวข้อ, สรุป AI, ตาราง One-Page, รายงานหน้างาน) ได้ทันที</span>
+    <div style="display:flex;gap:8px;align-items:center;">
+      <button type="button" class="tb-btn save-btn" onclick="saveEditedHtmlDeck()" style="padding:4px 10px;font-size:11.5px;">💾 บันทึกเป็นไฟล์ HTML ใหม่</button>
+      <button type="button" class="tb-btn" onclick="toggleEditMode()" style="padding:4px 10px;font-size:11.5px;background:#fff;color:#334155;border-color:#cbd5e1;">เสร็จสิ้น</button>
+    </div>
+  </div>
 
   <!-- Slide Stage -->
   <div class="stage-wrapper" id="slideStage"></div>
@@ -1627,6 +1691,7 @@ function buildStandaloneInteractiveHtmlDocument(payload) {
       renderTopProjectsTable();
       renderMatrixTableHtml();
       renderOnePageTableHtml();
+      initEditableElementsAndRestore();
       renderSlideThumbnails();
       goToSlide(0);
     }
@@ -2077,9 +2142,10 @@ function buildStandaloneInteractiveHtmlDocument(payload) {
       if (!tbody || !deckData.onePageSummary) return;
       const riskFilter = document.getElementById('onePageRiskFilter')?.value || 'all';
 
-      let list = deckData.onePageSummary.projectSummaries || [];
+      const fullList = deckData.onePageSummary.projectSummaries || [];
+      let list = fullList.map((p, origIdx) => ({ p, origIdx }));
       if (riskFilter !== 'all') {
-        list = list.filter(p => p.risk === riskFilter);
+        list = list.filter(item => item.p.risk === riskFilter);
       }
 
       if (list.length === 0) {
@@ -2087,14 +2153,15 @@ function buildStandaloneInteractiveHtmlDocument(payload) {
         return;
       }
 
-      tbody.innerHTML = list.map(p => \`
+      const ceAttr = isEditMode ? 'contenteditable="true"' : '';
+      tbody.innerHTML = list.map(({ p, origIdx }) => \`
         <tr>
           <td style="font-weight:700;color:#0f172a;">
             \${esc(p.projectName)}
             \${p.projectId && p.projectId !== '-' ? \`<div style="font-size:10.5px;color:#64748b;font-family:monospace;">(\${esc(p.projectId)})</div>\` : ''}
           </td>
-          <td style="font-weight:600;color:#0f766e;background:#f0fdfa;white-space:pre-line;">\${esc(p.productsText)}</td>
-          <td style="color:#1e293b;white-space:pre-line;line-height:1.5;">\${esc(p.productSummaryText)}</td>
+          <td data-onepage-idx="\${origIdx}" data-onepage-field="productsText" \${ceAttr} oninput="onOnePageCellInput(this)" style="font-weight:600;color:#0f766e;background:#f0fdfa;white-space:pre-line;">\${esc(p.productsText)}</td>
+          <td data-onepage-idx="\${origIdx}" data-onepage-field="productSummaryText" \${ceAttr} oninput="onOnePageCellInput(this)" style="color:#1e293b;white-space:pre-line;line-height:1.5;">\${esc(p.productSummaryText)}</td>
         </tr>
       \`).join('');
     }
@@ -2129,8 +2196,133 @@ function buildStandaloneInteractiveHtmlDocument(payload) {
       }
     }
 
+    // ==========================================
+    // Inline Edit Mode & Save Updated HTML Deck
+    // ==========================================
+    let isEditMode = false;
+    let hasUnsavedEdits = false;
+
+    function markDeckHasEdits() {
+      hasUnsavedEdits = true;
+      const saveBtn = document.getElementById('btnSaveEditedHtml');
+      if (saveBtn) saveBtn.style.display = 'inline-flex';
+    }
+
+    function onOnePageCellInput(el) {
+      if (!el || !deckData.onePageSummary || !Array.isArray(deckData.onePageSummary.projectSummaries)) return;
+      const idx = parseInt(el.getAttribute('data-onepage-idx'), 10);
+      const field = el.getAttribute('data-onepage-field');
+      if (!isNaN(idx) && field && deckData.onePageSummary.projectSummaries[idx]) {
+        deckData.onePageSummary.projectSummaries[idx][field] = el.innerText;
+        markDeckHasEdits();
+      }
+    }
+
+    function initEditableElementsAndRestore() {
+      if (!deckData.customTextEdits || typeof deckData.customTextEdits !== 'object') {
+        deckData.customTextEdits = {};
+      }
+      const selectors = [
+        '.cover-title',
+        '.cover-subtitle',
+        '.slide-title',
+        '.slide-subtitle',
+        '.insight-bar',
+        '.sec-title',
+        '.sec-text'
+      ].join(', ');
+
+      const nodes = document.querySelectorAll('#slideStage ' + selectors.split(', ').join(', #slideStage '));
+      nodes.forEach((el, idx) => {
+        const editId = 'edit-' + idx;
+        el.setAttribute('data-edit-id', editId);
+        if (Object.prototype.hasOwnProperty.call(deckData.customTextEdits, editId)) {
+          el.innerText = deckData.customTextEdits[editId];
+        }
+        el.addEventListener('input', () => {
+          deckData.customTextEdits[editId] = el.innerText;
+          markDeckHasEdits();
+        });
+      });
+    }
+
+    function applyEditModeState(enabled) {
+      isEditMode = Boolean(enabled);
+      document.body.classList.toggle('edit-mode-active', isEditMode);
+      const btn = document.getElementById('btnToggleEditMode');
+      if (btn) {
+        btn.classList.toggle('edit-active', isEditMode);
+        btn.textContent = isEditMode ? '✅ เสร็จสิ้นการแก้' : '✏️ แก้ไข';
+      }
+      const saveBtn = document.getElementById('btnSaveEditedHtml');
+      if (saveBtn) {
+        saveBtn.style.display = (isEditMode || hasUnsavedEdits) ? 'inline-flex' : 'none';
+      }
+      document.querySelectorAll('[data-edit-id], [data-onepage-field]').forEach(el => {
+        el.contentEditable = isEditMode ? 'true' : 'false';
+      });
+    }
+
+    function toggleEditMode() {
+      applyEditModeState(!isEditMode);
+    }
+
+    function saveEditedHtmlDeck() {
+      // เก็บค่าล่าสุดจากทุกช่องที่แก้ไขได้ลงใน deckData
+      if (!deckData.customTextEdits || typeof deckData.customTextEdits !== 'object') {
+        deckData.customTextEdits = {};
+      }
+      document.querySelectorAll('[data-edit-id]').forEach(el => {
+        const id = el.getAttribute('data-edit-id');
+        if (id) deckData.customTextEdits[id] = el.innerText;
+      });
+      document.querySelectorAll('[data-onepage-field]').forEach(el => {
+        onOnePageCellInput(el);
+      });
+
+      const wasEdit = isEditMode;
+      if (wasEdit) applyEditModeState(false);
+
+      try {
+        const docClone = document.documentElement.cloneNode(true);
+        docClone.querySelector('body')?.classList.remove('edit-mode-active');
+        const stageClone = docClone.querySelector('#slideStage');
+        if (stageClone) stageClone.innerHTML = '';
+        const thumbsClone = docClone.querySelector('#slidesThumbGrid');
+        if (thumbsClone) thumbsClone.innerHTML = '';
+        const saveBtnClone = docClone.querySelector('#btnSaveEditedHtml');
+        if (saveBtnClone) saveBtnClone.style.display = 'none';
+        const toggleBtnClone = docClone.querySelector('#btnToggleEditMode');
+        if (toggleBtnClone) {
+          toggleBtnClone.classList.remove('edit-active');
+          toggleBtnClone.textContent = '✏️ แก้ไข';
+        }
+        const payloadEl = docClone.querySelector('#slideDeckPayload');
+        if (payloadEl) {
+          payloadEl.textContent = JSON.stringify(deckData).replace(new RegExp('<' + '/script', 'gi'), '<\\/' + 'script');
+        }
+
+        const fullHtml = '<!DOCTYPE html>\\n' + docClone.outerHTML;
+        const blob = new Blob([fullHtml], { type: 'text/html;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        const dateStamp = new Date().toISOString().slice(0, 10);
+        a.href = url;
+        a.download = 'Interactive_Slides_Edited_' + dateStamp + '.html';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(url), 1500);
+        hasUnsavedEdits = false;
+      } catch (err) {
+        alert('ไม่สามารถบันทึกไฟล์ HTML ได้: ' + err.message);
+      } finally {
+        if (wasEdit) applyEditModeState(true);
+      }
+    }
+
     document.addEventListener('keydown', (e) => {
-      if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+      if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.target.tagName === 'TEXTAREA' || e.target.isContentEditable) return;
       if (e.key === 'ArrowRight' || e.key === ' ') { e.preventDefault(); nextSlide(); }
       else if (e.key === 'ArrowLeft') { e.preventDefault(); prevSlide(); }
       else if (e.key === 'Escape') { closeSlideGridModal(); closePhotoLightbox(); }

@@ -7,7 +7,7 @@
  * 3. แยก Pre-cache เฉพาะไฟล์ Local ในขั้นตอน install และแคชไฟล์ CDN แบบ Runtime ในขั้นตอน fetch อัตโนมัติ
  */
 
-const CACHE_NAME = 'sales-analytics-v43';
+const CACHE_NAME = 'sales-analytics-v44';
 
 // รายการไฟล์ Local ในโปรเจกต์ที่จะแคชไว้ล่วงหน้าตอนติดตั้ง (Pre-cache)
 const LOCAL_ASSETS = [
@@ -24,7 +24,7 @@ const LOCAL_ASSETS = [
   './sales-engine.js?v=32',
   './map.js?v=33',
   './pptx-export.js?v=33',
-  './html-slide-export.js?v=33'
+  './html-slide-export.js?v=35'
 ];
 
 self.addEventListener('install', (event) => {
