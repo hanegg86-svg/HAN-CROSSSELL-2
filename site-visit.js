@@ -117,18 +117,22 @@ function compressImageDataUrlToMaxKB(dataUrl, maxKB = 100) {
         const origW = img.naturalWidth || img.width || 1280;
         const origH = img.naturalHeight || img.height || 720;
 
-        // กำหนดความละเอียดเริ่มต้นให้เหมาะสมกับขนาด KB เป้าหมาย
+        // กำหนดความละเอียดเริ่มต้นให้เหมาะสมกับขนาด KB เป้าหมาย (รองรับ 300 KB / 100 KB / 50 KB / 10 KB)
         let initialCap = 1280;
-        if (maxKB <= 10) {
+        if (maxKB >= 250) {
+          initialCap = 1920;
+        } else if (maxKB <= 10) {
           initialCap = 420;
         } else if (maxKB <= 50) {
           initialCap = 800;
         }
         let maxDim = Math.min(initialCap, Math.max(origW, origH));
 
-        const qualitySteps = maxKB <= 10
-          ? [0.65, 0.55, 0.45, 0.35, 0.25, 0.18, 0.12]
-          : [0.85, 0.75, 0.65, 0.55, 0.45, 0.35, 0.25];
+        const qualitySteps = maxKB >= 250
+          ? [0.92, 0.86, 0.80, 0.72, 0.64, 0.55, 0.45]
+          : (maxKB <= 10
+            ? [0.65, 0.55, 0.45, 0.35, 0.25, 0.18, 0.12]
+            : [0.85, 0.75, 0.65, 0.55, 0.45, 0.35, 0.25]);
 
         const minAllowedDim = maxKB <= 10 ? 120 : 200;
         let bestBase64 = '';
