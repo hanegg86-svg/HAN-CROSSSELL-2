@@ -581,6 +581,7 @@ function processSalesCSV(rows) {
 
   populateMasterProjectSelect();
   populateMasterMonthSelects();
+  populateOverviewTableMonthSelects();
   initForecastControls();
   initDealerComparisonControls();
   updateUIUnitLabels();
@@ -934,13 +935,214 @@ function renderPortfolioBubbleChart() {
   });
 }
 
+// ==========================================
+// ตัวกรองช่วงเวลาอิสระเฉพาะตารางภาพรวมโครงการ (Tab ภาพรวมโครงการ)
+// ไม่เชื่อมโยงกับตัวกรองช่วงเวลาหลักด้านบน แผนที่ หรือแท็บอื่น
+// ==========================================
+let selectedOverviewTableStartMonthIdx = null;
+let selectedOverviewTableEndMonthIdx = null;
+let overviewTableProjectsMap = {};
+let overviewTableProjectList = [];
+let currentModalProjectSource = 'master';
+
+function getEffectiveOverviewTableMonthRange() {
+  if (!Array.isArray(allMonthHeadersGlobal) || allMonthHeadersGlobal.length === 0) {
+    return { startIdx: 0, endIdx: 0, isFullRange: true };
+  }
+  const maxIdx = allMonthHeadersGlobal.length - 1;
+  let s = (selectedOverviewTableStartMonthIdx === null || selectedOverviewTableStartMonthIdx === undefined || isNaN(selectedOverviewTableStartMonthIdx))
+    ? 0
+    : Math.max(0, Math.min(maxIdx, Number(selectedOverviewTableStartMonthIdx)));
+  let e = (selectedOverviewTableEndMonthIdx === null || selectedOverviewTableEndMonthIdx === undefined || isNaN(selectedOverviewTableEndMonthIdx))
+    ? maxIdx
+    : Math.max(0, Math.min(maxIdx, Number(selectedOverviewTableEndMonthIdx)));
+  if (s > e) {
+    const tmp = s;
+    s = e;
+    e = tmp;
+  }
+  return { startIdx: s, endIdx: e, isFullRange: (s === 0 && e === maxIdx) };
+}
+
+function populateOverviewTableMonthSelects() {
+  const sMonth = document.getElementById('overviewTableStartMonthSelect');
+  const eMonth = document.getElementById('overviewTableEndMonthSelect');
+  if (!sMonth || !eMonth) return;
+
+  if (!Array.isArray(allMonthHeadersGlobal) || allMonthHeadersGlobal.length === 0) {
+    sMonth.innerHTML = '<option value="">ทั้งหมด</option>';
+    eMonth.innerHTML = '<option value="">ทั้งหมด</option>';
+    return;
+  }
+
+  const { startIdx, endIdx } = getEffectiveOverviewTableMonthRange();
+  const opts = allMonthHeadersGlobal.map((m, idx) => `<option value="${idx}">${escapeHtml(m.monthYear)}</option>`).join('');
+  sMonth.innerHTML = opts;
+  eMonth.innerHTML = opts;
+  sMonth.value = String(startIdx);
+  eMonth.value = String(endIdx);
+}
+
+function handleOverviewTableMonthRangeChange(e) {
+  const sMonth = document.getElementById('overviewTableStartMonthSelect');
+  const eMonth = document.getElementById('overviewTableEndMonthSelect');
+  if (!sMonth || !eMonth || !Array.isArray(allMonthHeadersGlobal) || allMonthHeadersGlobal.length === 0) return;
+
+  let startIdx = parseInt(sMonth.value, 10);
+  let endIdx = parseInt(eMonth.value, 10);
+  if (isNaN(startIdx)) startIdx = 0;
+  if (isNaN(endIdx)) endIdx = allMonthHeadersGlobal.length - 1;
+
+  if (startIdx > endIdx) {
+    if (e && e.target && e.target.id === 'overviewTableStartMonthSelect') {
+      endIdx = startIdx;
+      eMonth.value = String(endIdx);
+    } else {
+      startIdx = endIdx;
+      sMonth.value = String(startIdx);
+    }
+  }
+
+  selectedOverviewTableStartMonthIdx = startIdx;
+  selectedOverviewTableEndMonthIdx = endIdx;
+  renderProjectTable();
+}
+
+function resetOverviewTableMonthRange() {
+  if (!Array.isArray(allMonthHeadersGlobal) || allMonthHeadersGlobal.length === 0) return;
+  selectedOverviewTableStartMonthIdx = 0;
+  selectedOverviewTableEndMonthIdx = allMonthHeadersGlobal.length - 1;
+  populateOverviewTableMonthSelects();
+  renderProjectTable();
+}
+
+function buildOverviewTableProjectDataForRange() {
+  if (!Array.isArray(parsedDataRowsGlobal) || parsedDataRowsGlobal.length === 0 || !Array.isArray(allMonthHeadersGlobal) || allMonthHeadersGlobal.length === 0) {
+    overviewTableProjectsMap = projectsMapGlobal || {};
+    overviewTableProjectList = Array.isArray(projectList) ? projectList : [];
+    return { map: overviewTableProjectsMap, list: overviewTableProjectList };
+  }
+
+  const { startIdx, endIdx } = getEffectiveOverviewTableMonthRange();
+  const projectsMap = {};
+
+  function ensureEntry(key, code, name) {
+    if (!projectsMap[key]) {
+      projectsMap[key] = {
+        id: code,
+        name: name,
+        key: key,
+        totalRopp: 0,
+        totalAct: 0,
+        productsAct: {},
+        productsRopp: {},
+        productDetails: {}
+      };
+    }
+  }
+
+  parsedDataRowsGlobal.forEach(r => {
+    const projectCode = (r[0] || '').trim();
+    const p = (r[4] || '').trim();
+    const projectName = (r[1] || r[2] || projectCode || 'ไม่ระบุชื่อโครงการ').trim();
+    const projectKey = projectCode || projectName;
+
+    ensureEntry(projectKey, projectCode, projectName);
+
+    const mergedTarget = typeof getMergedTargetProjectInfo === 'function'
+      ? getMergedTargetProjectInfo(projectCode, projectName, projectKey)
+      : null;
+    const actualTargetKey = mergedTarget ? mergedTarget.key : projectKey;
+    if (mergedTarget) {
+      ensureEntry(actualTargetKey, mergedTarget.id, mergedTarget.name);
+    }
+
+    const unitPrice = getUnitPrice(p);
+    let rowRoppSum = 0;
+    let rowActSum = 0;
+    let rowRoppUnitSum = 0;
+    let rowActUnitSum = 0;
+
+    for (let mIdx = startIdx; mIdx <= endIdx; mIdx++) {
+      const m = allMonthHeadersGlobal[mIdx];
+      if (!m) continue;
+      const rUnit = parseNum(r[m.roppCol]);
+      const aUnit = parseNum(r[m.actCol]);
+      const rVal = displayMode === 'baht' ? (rUnit * unitPrice) : rUnit;
+      const aVal = displayMode === 'baht' ? (aUnit * unitPrice) : aUnit;
+      rowRoppUnitSum += rUnit;
+      rowActUnitSum += aUnit;
+      rowRoppSum += rVal;
+      rowActSum += aVal;
+    }
+
+    projectsMap[projectKey].totalRopp += rowRoppSum;
+    if (!projectsMap[projectKey].productDetails[p]) {
+      projectsMap[projectKey].productDetails[p] = {
+        productGroup: p,
+        unitPrice: unitPrice,
+        roppUnit: 0,
+        actUnit: 0,
+        roppBaht: 0,
+        actBaht: 0
+      };
+    }
+    projectsMap[projectKey].productDetails[p].roppUnit += rowRoppUnitSum;
+    projectsMap[projectKey].productDetails[p].roppBaht += (rowRoppUnitSum * unitPrice);
+    if (rowRoppSum > 0) {
+      projectsMap[projectKey].productsRopp[p] = (projectsMap[projectKey].productsRopp[p] || 0) + rowRoppSum;
+    }
+
+    projectsMap[actualTargetKey].totalAct += rowActSum;
+    if (!projectsMap[actualTargetKey].productDetails[p]) {
+      projectsMap[actualTargetKey].productDetails[p] = {
+        productGroup: p,
+        unitPrice: unitPrice,
+        roppUnit: 0,
+        actUnit: 0,
+        roppBaht: 0,
+        actBaht: 0
+      };
+    }
+    projectsMap[actualTargetKey].productDetails[p].actUnit += rowActUnitSum;
+    projectsMap[actualTargetKey].productDetails[p].actBaht += (rowActUnitSum * unitPrice);
+    if (rowActSum > 0) {
+      projectsMap[actualTargetKey].productsAct[p] = (projectsMap[actualTargetKey].productsAct[p] || 0) + rowActSum;
+    }
+  });
+
+  const unitSuffix = getUnitSuffix();
+  const list = Object.values(projectsMap).map(p => {
+    const rate = p.totalRopp > 0 ? (p.totalAct / p.totalRopp) * 100 : 0;
+    const remainingGap = Math.max(0, (p.totalRopp || 0) - (p.totalAct || 0));
+    const boughtProducts = Object.keys(p.productsAct);
+    const oppProducts = Object.entries(p.productsRopp)
+      .sort((a, b) => b[1] - a[1])
+      .map(([name, val]) => `${name} (${formatNumber(val)} ${unitSuffix})`);
+
+    return {
+      ...p,
+      rate: rate,
+      remainingGap: remainingGap,
+      boughtProducts: boughtProducts,
+      topOppProducts: oppProducts.slice(0, 3)
+    };
+  });
+
+  overviewTableProjectsMap = projectsMap;
+  overviewTableProjectList = list;
+  return { map: projectsMap, list: list };
+}
+
 // Inactive & Project Analysis Tables
 function renderProjectTable() {
   const tbody = document.getElementById('projectTableBody');
   if (!tbody) return;
+  populateOverviewTableMonthSelects();
   const searchTerm = (document.getElementById('projectSearchInput')?.value || '').toLowerCase();
+  const { list: sourceList } = buildOverviewTableProjectDataForRange();
 
-  let list = projectList.filter(p => {
+  let list = sourceList.filter(p => {
     if (selectedMasterProject !== 'all') {
       const matchProj = p.id === selectedMasterProject || p.name === selectedMasterProject || p.key === selectedMasterProject;
       if (!matchProj) return false;
@@ -984,7 +1186,7 @@ function renderProjectTable() {
     return `
       <tr class="hover:bg-slate-50 transition-colors bg-white">
         <td class="py-3 px-4 sticky left-0 bg-white sticky-col-shadow">
-          <button onclick="openProjectModal('${jsKey}')" class="text-left group focus:outline-none">
+          <button onclick="openProjectModal('${jsKey}', 'overviewTable')" class="text-left group focus:outline-none">
             <div class="font-semibold text-indigo-600 group-hover:text-indigo-800 group-hover:underline flex items-center gap-1">
               <span>${escapeHtml(p.name)}</span>
               <svg class="w-3.5 h-3.5 text-indigo-400 opacity-0 group-hover:opacity-100 transition-opacity shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"/></svg>
@@ -1219,9 +1421,12 @@ function renderCrossSellTable() {
   }).join('');
 }
 
-function openProjectModal(projectKey) {
+function openProjectModal(projectKey, source = 'master') {
   currentModalProjectKey = projectKey;
-  const p = projectsMapGlobal[projectKey];
+  currentModalProjectSource = source || 'master';
+  const p = (currentModalProjectSource === 'overviewTable' && overviewTableProjectsMap[projectKey])
+    ? overviewTableProjectsMap[projectKey]
+    : projectsMapGlobal[projectKey];
   if (!p) return;
 
   const unitSuffix = getUnitSuffix();
@@ -1302,12 +1507,13 @@ function exportInactiveToExcel() {
 }
 
 function exportProjectsToExcel() {
-  if (!projectList || projectList.length === 0) {
+  const { list: exportSource } = buildOverviewTableProjectDataForRange();
+  if (!exportSource || exportSource.length === 0) {
     alert('ไม่มีข้อมูลสำหรับ Export');
     return;
   }
   const unitSuffix = getUnitSuffix();
-  const filtered = projectList.filter(p => {
+  const filtered = exportSource.filter(p => {
     if (selectedMasterProject !== 'all') {
       return p.id === selectedMasterProject || p.name === selectedMasterProject || p.key === selectedMasterProject;
     }
@@ -1352,11 +1558,14 @@ function exportCrossSellToExcel() {
 }
 
 function exportModalProductsToExcel() {
-  if (!currentModalProjectKey || !projectsMapGlobal[currentModalProjectKey]) {
+  const sourceMap = (currentModalProjectSource === 'overviewTable' && overviewTableProjectsMap[currentModalProjectKey])
+    ? overviewTableProjectsMap
+    : projectsMapGlobal;
+  if (!currentModalProjectKey || !sourceMap[currentModalProjectKey]) {
     alert('ไม่พบข้อมูลโครงการ');
     return;
   }
-  const p = projectsMapGlobal[currentModalProjectKey];
+  const p = sourceMap[currentModalProjectKey];
   const details = Object.values(p.productDetails || {});
   const data = details.map(item => ({
     "รหัสโครงการ": p.id || '-',
@@ -3590,3 +3799,7 @@ if (document.readyState === 'loading') {
 } else {
   initializeSalesEngineApp();
 }
+
+window.handleOverviewTableMonthRangeChange = handleOverviewTableMonthRangeChange;
+window.resetOverviewTableMonthRange = resetOverviewTableMonthRange;
+window.populateOverviewTableMonthSelects = populateOverviewTableMonthSelects;

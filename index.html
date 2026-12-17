@@ -524,6 +524,30 @@
               </button>
             </div>
           </div>
+          <!-- แถบตัวกรองช่วงเวลาเฉพาะตารางภาพรวมโครงการ (แยกอิสระจากช่วงเวลาหลัก แผนที่ และแท็บอื่น) -->
+          <div id="overviewTablePeriodBar" class="px-4 sm:px-5 py-2 bg-slate-50/80 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="font-semibold text-slate-600 flex items-center gap-1">
+                <span>📅</span> <span>ช่วงเวลาเฉพาะตารางภาพรวมโครงการ:</span>
+              </span>
+              <select id="overviewTableStartMonthSelect" onchange="handleOverviewTableMonthRangeChange(event)"
+                      class="bg-white border border-slate-200 rounded-lg px-2 py-1 text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500">
+                <option value="">ทั้งหมด</option>
+              </select>
+              <span class="text-slate-400 font-semibold">–</span>
+              <select id="overviewTableEndMonthSelect" onchange="handleOverviewTableMonthRangeChange(event)"
+                      class="bg-white border border-slate-200 rounded-lg px-2 py-1 text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500">
+                <option value="">ทั้งหมด</option>
+              </select>
+              <button type="button" onclick="resetOverviewTableMonthRange()"
+                      class="px-2.5 py-1 rounded-lg bg-white hover:bg-slate-100 text-slate-600 border border-slate-200 text-[11px] font-semibold transition-colors">
+                ทั้งหมด
+              </button>
+            </div>
+            <span class="text-[11px] text-slate-400">
+              แยกอิสระจากช่วงเวลาด้านบน แผนที่ และแท็บอื่น
+            </span>
+          </div>
           <div class="table-scroll-container overflow-x-auto custom-scrollbar max-h-[520px]">
             <table class="w-full text-left text-sm border-collapse">
               <thead class="bg-slate-50 text-slate-600 text-xs font-semibold sticky top-0 z-10 border-b border-slate-200 select-none">
@@ -2023,7 +2047,7 @@
   <script src="dealer.js?v=37"></script>
   <script src="forecast.js?v=25"></script>
   <script src="site-visit.js?v=34"></script>
-  <script src="sales-engine.js?v=36"></script>
+  <script src="sales-engine.js?v=38"></script>
   <script src="map.js?v=33"></script>
   <script src="pptx-export.js?v=33"></script>
   <script src="html-slide-export.js?v=35"></script>
