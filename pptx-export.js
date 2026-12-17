@@ -459,7 +459,7 @@ async function prepareSummarizedSiteVisitsForPptx(visits, statusTextEl) {
     }
 
     if (statusTextEl) {
-      statusTextEl.textContent = `กำลังให้ AI (gemini-3.5-flash-lite) สรุปโครงการ "${truncateProjectName20(group.projectName)}" (${i + 1}/${groups.length})...`;
+      statusTextEl.textContent = `กำลังให้ AI (gemini-3.8-flash) สรุปโครงการ "${truncateProjectName20(group.projectName)}" (${i + 1}/${groups.length})...`;
     }
 
     const combinedImages = [];
@@ -534,14 +534,14 @@ async function summarizeSingleProjectGroupWithAI(group, combinedImages, apiKey) 
 ${rawReportsText}`;
 
   try {
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
     const response = await fetch(endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         contents: [{ parts: [{ text: promptText }] }],
         generationConfig: {
-          temperature: 0.15,
+          thinkingConfig: { thinkingLevel: 'MEDIUM' },
           responseMimeType: 'application/json'
         }
       })
@@ -553,7 +553,9 @@ ${rawReportsText}`;
     }
 
     const resData = await response.json();
-    const rawReply = resData?.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
+    const replyParts = resData?.candidates?.[0]?.content?.parts || [];
+    const textPart = replyParts.find(p => p && !p.thought && typeof p.text === 'string') || replyParts[0];
+    const rawReply = textPart?.text || '{}';
     const cleanedJsonStr = rawReply.replace(/```json\s*/gi, '').replace(/```\s*/g, '').trim();
     const parsed = JSON.parse(cleanedJsonStr);
 
@@ -847,7 +849,7 @@ async function prepareSiteVisitOnePageSummaryData(visits, statusTextEl) {
   if (activeKey && projectSummaries.length > 0) {
     try {
       if (statusTextEl) {
-        statusTextEl.textContent = 'กำลังให้ AI (gemini-3.5-flash-lite) สกัดสินค้าและสรุปสาระสำคัญหน้า One Page...';
+        statusTextEl.textContent = 'กำลังให้ AI (gemini-3.8-flash) สกัดสินค้าและสรุปสาระสำคัญหน้า One Page...';
       }
 
       const digestInput = projectSummaries.map((p, idx) =>
@@ -880,14 +882,14 @@ async function prepareSiteVisitOnePageSummaryData(visits, statusTextEl) {
 ข้อมูลรายงานทั้ง ${projectSummaries.length} โครงการ:
 ${digestInput}`;
 
-      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
       const response = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           contents: [{ parts: [{ text: promptText }] }],
           generationConfig: {
-            temperature: 0.15,
+            thinkingConfig: { thinkingLevel: 'MEDIUM' },
             responseMimeType: 'application/json'
           }
         })
@@ -895,7 +897,9 @@ ${digestInput}`;
 
       if (response.ok) {
         const resData = await response.json();
-        const rawReply = resData?.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
+        const replyParts = resData?.candidates?.[0]?.content?.parts || [];
+        const textPart = replyParts.find(p => p && !p.thought && typeof p.text === 'string') || replyParts[0];
+        const rawReply = textPart?.text || '{}';
         const cleanedJson = rawReply.replace(/```json\s*/gi, '').replace(/```\s*/g, '').trim();
         const parsed = JSON.parse(cleanedJson);
 

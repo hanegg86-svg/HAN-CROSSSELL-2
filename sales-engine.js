@@ -2141,7 +2141,7 @@ function ensureMergeAndBackupModalsExist() {
             <div id="weeklyAiSummaryPreviewBox" class="hidden p-4 rounded-xl bg-purple-50/80 border border-purple-200 space-y-3">
               <div class="flex flex-wrap justify-between items-center gap-2">
                 <span class="font-bold text-purple-950 flex items-center gap-1.5">
-                  <span>✨</span> <span id="weeklyAiPreviewTitle">ผลสรุปจาก AI (gemini-3.5-flash-lite) — แก้ไขข้อความก่อนเพิ่มลงตารางได้</span>
+                  <span>✨</span> <span id="weeklyAiPreviewTitle">ผลสรุปจาก AI (gemini-3.8-flash) — แก้ไขข้อความก่อนเพิ่มลงตารางได้</span>
                 </span>
                 <button type="button" onclick="hideWeeklyAiSummaryPreview()" class="text-[11px] text-slate-500 hover:text-rose-600 hover:underline">ปิดกล่องสรุป AI</button>
               </div>
@@ -2436,7 +2436,7 @@ async function summarizeSelectedWeeklyWithAI(mode = 'single') {
 
   const activeBtn = mode === 'by_project' ? byProjBtn : singleBtn;
   if (activeBtn) {
-    activeBtn.innerHTML = `<svg class="animate-spin h-3.5 w-3.5 text-white" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path></svg> <span>กำลังสรุปด้วย gemini-3.5-flash-lite...</span>`;
+    activeBtn.innerHTML = `<svg class="animate-spin h-3.5 w-3.5 text-white" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path></svg> <span>กำลังสรุปด้วย gemini-3.8-flash...</span>`;
   }
 
   try {
@@ -2471,14 +2471,14 @@ ${combinedRawText}`;
 ${combinedRawText}`;
     }
 
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(activeKey)}`;
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=${encodeURIComponent(activeKey)}`;
     const response = await fetch(endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         contents: [{ parts: [{ text: promptText }] }],
         generationConfig: {
-          temperature: 0.2,
+          thinkingConfig: { thinkingLevel: 'MEDIUM' },
           responseMimeType: 'application/json'
         }
       })
@@ -2490,7 +2490,9 @@ ${combinedRawText}`;
     }
 
     const resultJson = await response.json();
-    const rawReply = resultJson?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+    const replyParts = resultJson?.candidates?.[0]?.content?.parts || [];
+    const textPart = replyParts.find(p => p && !p.thought && typeof p.text === 'string') || replyParts[0];
+    const rawReply = textPart?.text || '';
     const cleanedJsonStr = rawReply.replace(/```json\s*/gi, '').replace(/```\s*/g, '').trim();
     const parsedSummary = JSON.parse(cleanedJsonStr);
 
@@ -2513,7 +2515,7 @@ ${combinedRawText}`;
     if (titleEl) {
       titleEl.textContent = mode === 'by_project'
         ? `ผลสรุปแยกตามรายโครงการจาก AI (${weeklyAiPreviewDraftRows.length} โครงการ) — แก้ไขข้อความก่อนเพิ่มลงตารางได้`
-        : 'ผลสรุปรวมเป็น 1 แถวจาก AI (gemini-3.5-flash-lite) — แก้ไขข้อความก่อนเพิ่มลงตารางได้';
+        : 'ผลสรุปรวมเป็น 1 แถวจาก AI (gemini-3.8-flash) — แก้ไขข้อความก่อนเพิ่มลงตารางได้';
     }
 
     renderWeeklyAiPreviewRows();
@@ -3508,10 +3510,11 @@ document.addEventListener('click', (e) => {
 });
 
 // ==========================================
-// บันทึกและกู้คืนค่าตัวกรองทั้งหมดอัตโนมัติ (Filter State Persistence)
-// จำค่าการเลือกทุก Filter + แท็บล่าสุดไว้ใน localStorage เพื่อเปิดกลับมาเหมือนเดิมทุกครั้ง
+// บันทึกและกู้คืนค่าตัวกรองทั้งหมดอัตโนมัติ (Filter State Persistence v2)
+// บันทึกคู่ทั้ง IndexedDB (settings: saved_filter_state) และ localStorage เพื่อความชัวร์ 100% บน PWA / Browser
 // ==========================================
 const FILTER_PERSISTENCE_KEY = 'sales_analytics_saved_filters_v1';
+const FILTER_PERSISTENCE_DB_KEY = 'saved_filter_state';
 let isRestoringSavedFilters = false;
 let _saveFilterStateTimer = null;
 
@@ -3526,7 +3529,15 @@ function _clampMonthIdx(val, maxIdx) {
   return Math.max(0, Math.min(maxIdx, Number(val)));
 }
 
-function loadSavedFilterState() {
+function _readSelectIntOrFallback(selectId, fallbackVal) {
+  const el = document.getElementById(selectId);
+  if (el && el.value !== '' && el.value !== null && el.value !== undefined && !isNaN(parseInt(el.value, 10))) {
+    return parseInt(el.value, 10);
+  }
+  return (fallbackVal !== undefined) ? fallbackVal : null;
+}
+
+function loadSavedFilterStateFromLS() {
   try {
     const raw = localStorage.getItem(FILTER_PERSISTENCE_KEY);
     if (!raw) return null;
@@ -3535,6 +3546,26 @@ function loadSavedFilterState() {
   } catch (err) {
     return null;
   }
+}
+
+async function loadSavedFilterStateAsync() {
+  const lsState = loadSavedFilterStateFromLS();
+  let dbState = null;
+  try {
+    if (typeof dbGet === 'function') {
+      const rec = await dbGet('settings', FILTER_PERSISTENCE_DB_KEY);
+      if (rec && typeof rec === 'object') {
+        dbState = rec.value && typeof rec.value === 'object' ? rec.value : rec;
+      }
+    }
+  } catch (err) {
+    // ข้ามกรณี DB ยังไม่พร้อม
+  }
+
+  if (dbState && lsState) {
+    return (Number(dbState.savedAt || 0) >= Number(lsState.savedAt || 0)) ? dbState : lsState;
+  }
+  return dbState || lsState || null;
 }
 
 function collectCurrentFilterState() {
@@ -3547,31 +3578,34 @@ function collectCurrentFilterState() {
 
   const forecastGroups = Array.isArray(allForecastProductGroups) ? allForecastProductGroups : [];
 
+  const masterProjEl = document.getElementById('masterProjectSelect');
+  const masterProjVal = (masterProjEl && masterProjEl.value) ? masterProjEl.value : (typeof selectedMasterProject !== 'undefined' ? selectedMasterProject : 'all');
+
   return {
-    v: 1,
+    v: 2,
     savedAt: Date.now(),
     activeTab: activeTab,
     // Master Header Filters
-    masterProject: typeof selectedMasterProject !== 'undefined' ? selectedMasterProject : 'all',
-    displayMode: typeof displayMode !== 'undefined' ? displayMode : 'baht',
-    masterStartIdx: typeof selectedMasterStartMonthIdx !== 'undefined' ? selectedMasterStartMonthIdx : null,
-    masterEndIdx: typeof selectedMasterEndMonthIdx !== 'undefined' ? selectedMasterEndMonthIdx : null,
+    masterProject: masterProjVal,
+    displayMode: document.getElementById('unitDisplayModeSelect')?.value || (typeof displayMode !== 'undefined' ? displayMode : 'baht'),
+    masterStartIdx: _readSelectIntOrFallback('masterStartMonthSelect', typeof selectedMasterStartMonthIdx !== 'undefined' ? selectedMasterStartMonthIdx : null),
+    masterEndIdx: _readSelectIntOrFallback('masterEndMonthSelect', typeof selectedMasterEndMonthIdx !== 'undefined' ? selectedMasterEndMonthIdx : null),
     // Map Filters
-    mapStartIdx: typeof selectedMapStartMonthIdx !== 'undefined' ? selectedMapStartMonthIdx : null,
-    mapEndIdx: typeof selectedMapEndMonthIdx !== 'undefined' ? selectedMapEndMonthIdx : null,
+    mapStartIdx: _readSelectIntOrFallback('mapStartMonthSelect', typeof selectedMapStartMonthIdx !== 'undefined' ? selectedMapStartMonthIdx : null),
+    mapEndIdx: _readSelectIntOrFallback('mapEndMonthSelect', typeof selectedMapEndMonthIdx !== 'undefined' ? selectedMapEndMonthIdx : null),
     mapSearch: document.getElementById('mapSearchInput')?.value || '',
     // Overview Project Table Filters
-    overviewTableStartIdx: typeof selectedOverviewTableStartMonthIdx !== 'undefined' ? selectedOverviewTableStartMonthIdx : null,
-    overviewTableEndIdx: typeof selectedOverviewTableEndMonthIdx !== 'undefined' ? selectedOverviewTableEndMonthIdx : null,
+    overviewTableStartIdx: _readSelectIntOrFallback('overviewTableStartMonthSelect', typeof selectedOverviewTableStartMonthIdx !== 'undefined' ? selectedOverviewTableStartMonthIdx : null),
+    overviewTableEndIdx: _readSelectIntOrFallback('overviewTableEndMonthSelect', typeof selectedOverviewTableEndMonthIdx !== 'undefined' ? selectedOverviewTableEndMonthIdx : null),
     projectSearch: document.getElementById('projectSearchInput')?.value || '',
     // Inactive Table Filters
     inactiveSearch: document.getElementById('inactiveSearchInput')?.value || '',
     inactiveMonthFilter: document.getElementById('inactiveMonthFilter')?.value || 'all',
     // Dealer / Actual Tab Filters
-    dealerStartIdx: typeof selectedDealerStartMonthIdx !== 'undefined' ? selectedDealerStartMonthIdx : null,
-    dealerEndIdx: typeof selectedDealerEndMonthIdx !== 'undefined' ? selectedDealerEndMonthIdx : null,
-    dealerSubStartIdx: typeof selectedDealerSubChartsStartMonthIdx !== 'undefined' ? selectedDealerSubChartsStartMonthIdx : null,
-    dealerSubEndIdx: typeof selectedDealerSubChartsEndMonthIdx !== 'undefined' ? selectedDealerSubChartsEndMonthIdx : null,
+    dealerStartIdx: _readSelectIntOrFallback('dealerCompStartMonthSelect', typeof selectedDealerStartMonthIdx !== 'undefined' ? selectedDealerStartMonthIdx : null),
+    dealerEndIdx: _readSelectIntOrFallback('dealerCompEndMonthSelect', typeof selectedDealerEndMonthIdx !== 'undefined' ? selectedDealerEndMonthIdx : null),
+    dealerSubStartIdx: _readSelectIntOrFallback('dealerSubChartsStartMonthSelect', typeof selectedDealerSubChartsStartMonthIdx !== 'undefined' ? selectedDealerSubChartsStartMonthIdx : null),
+    dealerSubEndIdx: _readSelectIntOrFallback('dealerSubChartsEndMonthSelect', typeof selectedDealerSubChartsEndMonthIdx !== 'undefined' ? selectedDealerSubChartsEndMonthIdx : null),
     dealerCompProducts: {
       isAll: dealerGroups.length === 0 || (selectedDealerCompProducts && selectedDealerCompProducts.size >= dealerGroups.length),
       items: selectedDealerCompProducts ? Array.from(selectedDealerCompProducts) : []
@@ -3580,9 +3614,11 @@ function collectCurrentFilterState() {
     dealerMonth: document.getElementById('dealerMonthFilter')?.value || 'all',
     dealerSearch: document.getElementById('dealerSearchInput')?.value || '',
     // Forecast Tab Filters
-    forecastDisplayMode: typeof forecastDisplayMode !== 'undefined' ? forecastDisplayMode : 'baht',
-    matrixDisplayMode: typeof matrixDisplayMode !== 'undefined' ? matrixDisplayMode : 'baht',
-    forecastOnlyDealerActual: typeof forecastOnlyDealerActual !== 'undefined' ? Boolean(forecastOnlyDealerActual) : false,
+    forecastDisplayMode: document.getElementById('forecastUnitDisplayModeSelect')?.value || (typeof forecastDisplayMode !== 'undefined' ? forecastDisplayMode : 'baht'),
+    matrixDisplayMode: document.getElementById('matrixUnitDisplayModeSelect')?.value || (typeof matrixDisplayMode !== 'undefined' ? matrixDisplayMode : 'baht'),
+    forecastOnlyDealerActual: document.getElementById('forecastOnlyDealerActualCheckbox')
+      ? Boolean(document.getElementById('forecastOnlyDealerActualCheckbox').checked)
+      : Boolean(typeof forecastOnlyDealerActual !== 'undefined' ? forecastOnlyDealerActual : false),
     forecastStart: document.getElementById('forecastStartSelect')?.value ?? '',
     forecastEnd: document.getElementById('forecastEndSelect')?.value ?? '',
     forecastSingleMonth: document.getElementById('forecastProjectSingleMonthSelect')?.value ?? '',
@@ -3599,9 +3635,16 @@ function saveFilterStateNow() {
   if (isRestoringSavedFilters) return;
   try {
     const snapshot = collectCurrentFilterState();
-    localStorage.setItem(FILTER_PERSISTENCE_KEY, JSON.stringify(snapshot));
+    try {
+      localStorage.setItem(FILTER_PERSISTENCE_KEY, JSON.stringify(snapshot));
+    } catch (lsErr) {
+      // ignore localStorage errors
+    }
+    if (typeof dbSave === 'function') {
+      dbSave('settings', { key: FILTER_PERSISTENCE_DB_KEY, value: snapshot }).catch(() => {});
+    }
   } catch (err) {
-    // ข้ามกรณี localStorage เต็มหรือถูกปิด
+    // ignore
   }
 }
 
@@ -3611,7 +3654,7 @@ function scheduleSaveFilterState() {
   _saveFilterStateTimer = setTimeout(() => {
     _saveFilterStateTimer = null;
     saveFilterStateNow();
-  }, 120);
+  }, 10);
 }
 
 function preApplySavedFiltersBeforeDataLoad(saved) {
@@ -3797,14 +3840,14 @@ function attachAutoFilterPersistenceListeners() {
     if (filterControlIds.has(t.id) || t.closest('#dealerCompProductCheckboxList') || t.closest('#forecastProductCheckboxList')) {
       scheduleSaveFilterState();
     }
-  }, true);
+  }, false);
 
   document.addEventListener('input', (e) => {
     const t = e.target;
     if (t && filterControlIds.has(t.id)) {
       scheduleSaveFilterState();
     }
-  }, true);
+  }, false);
 
   document.addEventListener('click', (e) => {
     const btn = e.target?.closest?.('button');
@@ -3821,9 +3864,10 @@ function attachAutoFilterPersistenceListeners() {
     ) {
       scheduleSaveFilterState();
     }
-  }, true);
+  }, false);
 
   window.addEventListener('beforeunload', saveFilterStateNow);
+  window.addEventListener('pagehide', saveFilterStateNow);
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') saveFilterStateNow();
   });
@@ -3836,14 +3880,15 @@ async function initializeSalesEngineApp() {
   ensureMergeAndBackupModalsExist();
   installWeeklySiteVisitMonthFilterHooks();
 
-  const savedFilterSnapshot = loadSavedFilterState();
+  let savedFilterSnapshot = null;
   isRestoringSavedFilters = true;
-  if (savedFilterSnapshot) {
-    preApplySavedFiltersBeforeDataLoad(savedFilterSnapshot);
-  }
 
   try {
     await initIndexedDB();
+    savedFilterSnapshot = await loadSavedFilterStateAsync();
+    if (savedFilterSnapshot) {
+      preApplySavedFiltersBeforeDataLoad(savedFilterSnapshot);
+    }
     const savedKey = await dbGet('settings', 'gemini_api_key');
     if (savedKey) {
       geminiApiKey = savedKey;
@@ -4139,4 +4184,5 @@ window.handleOverviewTableMonthRangeChange = handleOverviewTableMonthRangeChange
 window.resetOverviewTableMonthRange = resetOverviewTableMonthRange;
 window.populateOverviewTableMonthSelects = populateOverviewTableMonthSelects;
 window.saveFilterStateNow = saveFilterStateNow;
-window.loadSavedFilterState = loadSavedFilterState;
+window.loadSavedFilterStateAsync = loadSavedFilterStateAsync;
+window.scheduleSaveFilterState = scheduleSaveFilterState;

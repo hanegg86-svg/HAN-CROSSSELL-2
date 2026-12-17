@@ -1604,7 +1604,7 @@
         <div id="weeklyAiSummaryPreviewBox" class="hidden p-4 rounded-2xl bg-purple-50/70 border border-purple-200 space-y-3">
           <div class="flex flex-wrap justify-between items-center gap-2">
             <span class="font-bold text-purple-950 flex items-center gap-1.5">
-              <span>✨</span> <span id="weeklyAiPreviewTitle">ผลสรุปจาก AI (gemini-3.5-flash-lite) — แก้ไขข้อความก่อนเพิ่มลงตารางได้</span>
+              <span>✨</span> <span id="weeklyAiPreviewTitle">ผลสรุปจาก AI (gemini-3.8-flash) — แก้ไขข้อความก่อนเพิ่มลงตารางได้</span>
             </span>
             <button type="button" onclick="hideWeeklyAiSummaryPreview()" class="text-[11px] text-slate-500 hover:text-rose-600 hover:underline">ปิดกล่องสรุป AI</button>
           </div>
@@ -1735,7 +1735,7 @@
               <div class="space-y-0.5">
                 <div class="font-bold text-purple-950">✨ ให้ AI สรุปรวม Site Report รายโครงการ (1 โครงการ = 1 สไลด์)</div>
                 <p class="text-[11px] text-purple-800/80 leading-relaxed">
-                  ใช้โมเดล <strong>gemini-3.5-flash-lite</strong> สังเคราะห์รวมรายงานหลายสัปดาห์เป็น 1 หน้าสไลด์ (ไม่แก้ไขข้อมูลต้นฉบับในแอป)
+                  ใช้โมเดล <strong>gemini-3.8-flash</strong> สังเคราะห์รวมรายงานหลายสัปดาห์เป็น 1 หน้าสไลด์ (ไม่แก้ไขข้อมูลต้นฉบับในแอป)
                 </p>
               </div>
             </label>
@@ -1964,6 +1964,9 @@
       });
 
       // ปรับขนาดกราฟ Chart.js ทุกตัวผ่านฟังก์ชันกลางใน state.js (แก้บั๊กกราฟไม่ Resize เมื่อสลับแท็บ)
+      if (typeof window.scheduleSaveFilterState === 'function') {
+        window.scheduleSaveFilterState();
+      }
       requestAnimationFrame(() => {
         if (typeof resizeAllDashboardCharts === 'function') {
           resizeAllDashboardCharts();
@@ -2072,9 +2075,9 @@
   <script src="dealer.js?v=39"></script>
   <script src="forecast.js?v=25"></script>
   <script src="site-visit.js?v=34"></script>
-  <script src="sales-engine.js?v=39"></script>
+  <script src="sales-engine.js?v=41"></script>
   <script src="map.js?v=33"></script>
-  <script src="pptx-export.js?v=34"></script>
+  <script src="pptx-export.js?v=35"></script>
   <script src="html-slide-export.js?v=37"></script>
 
   <!-- PWA Service Worker Registration -->
