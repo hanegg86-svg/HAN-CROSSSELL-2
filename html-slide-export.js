@@ -2036,7 +2036,7 @@ function buildStandaloneInteractiveHtmlDocument(payload) {
           indexAxis: isHorizontal ? 'y' : 'x',
           responsive: true,
           maintainAspectRatio: false,
-          interaction: { mode: 'index', intersect: false },
+          interaction: { mode: 'index', axis: isHorizontal ? 'y' : 'x', intersect: false },
           plugins: {
             legend: { position: 'top', labels: { font: { family: 'Prompt', size: 12 }, boxWidth: 13 } },
             tooltip: {
