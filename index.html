@@ -688,6 +688,31 @@
             </div>
           </div>
 
+          <!-- แถบตัวกรองช่วงเวลาแยกอิสระสำหรับกราฟ Top โครงการ และ รายกลุ่มสินค้า -->
+          <div id="dealerSubChartsPeriodBar" class="px-4 py-2.5 bg-slate-50/80 rounded-xl border border-slate-200/80 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="font-semibold text-slate-700 flex items-center gap-1">
+                <span>📅</span> <span>ช่วงเวลาเฉพาะกราฟ Top โครงการ &amp; รายกลุ่มสินค้า:</span>
+              </span>
+              <select id="dealerSubChartsStartMonthSelect" onchange="handleDealerSubChartsMonthRangeChange(event)"
+                      class="bg-white border border-slate-200 rounded-lg px-2 py-1 text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500">
+                <option value="">ทั้งหมด</option>
+              </select>
+              <span class="text-slate-400 font-semibold">–</span>
+              <select id="dealerSubChartsEndMonthSelect" onchange="handleDealerSubChartsMonthRangeChange(event)"
+                      class="bg-white border border-slate-200 rounded-lg px-2 py-1 text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500">
+                <option value="">ทั้งหมด</option>
+              </select>
+              <button type="button" onclick="resetDealerSubChartsMonthRange()"
+                      class="px-2.5 py-1 rounded-lg bg-white hover:bg-slate-100 text-slate-600 border border-slate-200 text-[11px] font-semibold transition-colors">
+                ทั้งหมด
+              </button>
+            </div>
+            <span class="text-[11px] text-slate-400">
+              แยกอิสระจากกราฟรายเดือนด้านบนและแท็บอื่น
+            </span>
+          </div>
+
           <!-- Charts 2 & 3 -->
           <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
             <div class="flex flex-col bg-slate-50/60 p-4 rounded-2xl border border-slate-100">
@@ -2044,7 +2069,7 @@
   <!-- 9 Modular App Scripts (Updated Query Version ?v=25) -->
   <script src="db.js?v=25"></script>
   <script src="state.js?v=25"></script>
-  <script src="dealer.js?v=37"></script>
+  <script src="dealer.js?v=39"></script>
   <script src="forecast.js?v=25"></script>
   <script src="site-visit.js?v=34"></script>
   <script src="sales-engine.js?v=38"></script>

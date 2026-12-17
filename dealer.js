@@ -412,6 +412,7 @@ function initDealerComparisonControls() {
     eMonth.value = String(endIdx);
   }
 
+  populateDealerSubChartsMonthSelects();
   renderDealerCompProductCheckboxes();
   updateDealerComparisonCharts();
 }
@@ -528,19 +529,93 @@ function getDealerItemMonthHeaderIndex(item, targetMonthHeaders) {
   return targetMonthHeaders.findIndex(h => h.parsedDate && h.parsedDate.year === yNum && h.parsedDate.month === mIdx0);
 }
 
+// ==========================================
+// ตัวกรองช่วงเวลาอิสระเฉพาะกราฟ Top โครงการ & รายกลุ่มสินค้า (Dealer vs Ropp)
+// แยกอิสระจากกราฟรายเดือนด้านบน ตัวกรองหลัก และแท็บอื่น
+// ==========================================
+let selectedDealerSubChartsStartMonthIdx = null;
+let selectedDealerSubChartsEndMonthIdx = null;
+
+function getEffectiveDealerSubChartsMonthRange() {
+  if (!Array.isArray(allMonthHeadersGlobal) || allMonthHeadersGlobal.length === 0) {
+    return { startIdx: 0, endIdx: 0, isFullRange: true };
+  }
+  const maxIdx = allMonthHeadersGlobal.length - 1;
+  let s = (selectedDealerSubChartsStartMonthIdx === null || selectedDealerSubChartsStartMonthIdx === undefined || isNaN(selectedDealerSubChartsStartMonthIdx))
+    ? 0
+    : Math.max(0, Math.min(maxIdx, Number(selectedDealerSubChartsStartMonthIdx)));
+  let e = (selectedDealerSubChartsEndMonthIdx === null || selectedDealerSubChartsEndMonthIdx === undefined || isNaN(selectedDealerSubChartsEndMonthIdx))
+    ? maxIdx
+    : Math.max(0, Math.min(maxIdx, Number(selectedDealerSubChartsEndMonthIdx)));
+  if (s > e) {
+    const tmp = s;
+    s = e;
+    e = tmp;
+  }
+  return { startIdx: s, endIdx: e, isFullRange: (s === 0 && e === maxIdx) };
+}
+
+function populateDealerSubChartsMonthSelects() {
+  const sMonth = document.getElementById('dealerSubChartsStartMonthSelect');
+  const eMonth = document.getElementById('dealerSubChartsEndMonthSelect');
+  if (!sMonth || !eMonth) return;
+
+  if (!Array.isArray(allMonthHeadersGlobal) || allMonthHeadersGlobal.length === 0) {
+    sMonth.innerHTML = '<option value="">ทั้งหมด</option>';
+    eMonth.innerHTML = '<option value="">ทั้งหมด</option>';
+    return;
+  }
+
+  const { startIdx, endIdx } = getEffectiveDealerSubChartsMonthRange();
+  const opts = allMonthHeadersGlobal.map((m, idx) => `<option value="${idx}">${escapeHtml(m.monthYear)}</option>`).join('');
+  sMonth.innerHTML = opts;
+  eMonth.innerHTML = opts;
+  sMonth.value = String(startIdx);
+  eMonth.value = String(endIdx);
+}
+
+function handleDealerSubChartsMonthRangeChange(e) {
+  const sMonth = document.getElementById('dealerSubChartsStartMonthSelect');
+  const eMonth = document.getElementById('dealerSubChartsEndMonthSelect');
+  if (!sMonth || !eMonth || !Array.isArray(allMonthHeadersGlobal) || allMonthHeadersGlobal.length === 0) return;
+
+  let startIdx = parseInt(sMonth.value, 10);
+  let endIdx = parseInt(eMonth.value, 10);
+  if (isNaN(startIdx)) startIdx = 0;
+  if (isNaN(endIdx)) endIdx = allMonthHeadersGlobal.length - 1;
+
+  if (startIdx > endIdx) {
+    if (e && e.target && e.target.id === 'dealerSubChartsStartMonthSelect') {
+      endIdx = startIdx;
+      eMonth.value = String(endIdx);
+    } else {
+      startIdx = endIdx;
+      sMonth.value = String(startIdx);
+    }
+  }
+
+  selectedDealerSubChartsStartMonthIdx = startIdx;
+  selectedDealerSubChartsEndMonthIdx = endIdx;
+  updateDealerSubCharts();
+}
+
+function resetDealerSubChartsMonthRange() {
+  if (!Array.isArray(allMonthHeadersGlobal) || allMonthHeadersGlobal.length === 0) return;
+  selectedDealerSubChartsStartMonthIdx = 0;
+  selectedDealerSubChartsEndMonthIdx = allMonthHeadersGlobal.length - 1;
+  populateDealerSubChartsMonthSelects();
+  updateDealerSubCharts();
+}
+
 function updateDealerComparisonCharts() {
   if (!parsedDataRowsGlobal || parsedDataRowsGlobal.length === 0) return;
   const unitSuffix = getUnitSuffix();
 
   const { startIdx, endIdx } = getEffectiveDealerMonthRange();
-
   const selectedMonthHeaders = allMonthHeadersGlobal.slice(startIdx, endIdx + 1);
 
   const monthlyRoppArr = new Array(selectedMonthHeaders.length).fill(0);
   const monthlyDealerActArr = new Array(selectedMonthHeaders.length).fill(0);
-
-  const projectRoppMap = {};
-  const productRoppMap = {};
 
   parsedDataRowsGlobal.forEach(row => {
     const projectCode = (row[0] || '').trim();
@@ -548,7 +623,6 @@ function updateDealerComparisonCharts() {
     const projectKey = projectCode || projectName;
     const productGroup = (row[4] || 'อื่นๆ').trim();
 
-    // สินค้าที่ใช้ชื่อจาก MATERIALNAME (ช่อง O) จะแสดงเฉพาะค่า Actual เท่านั้น ไม่คิด Opp
     if (dealerOnlyActualMaterialNamesSet.has(productGroup)) return;
 
     if (selectedMasterProject !== 'all') {
@@ -557,28 +631,15 @@ function updateDealerComparisonCharts() {
     if (!selectedDealerCompProducts.has(productGroup)) return;
 
     const unitPrice = getUnitPrice(productGroup);
-    let rowRoppSum = 0;
 
     selectedMonthHeaders.forEach((m, mIdx) => {
       const rUnit = parseNum(row[m.roppCol]);
       const rVal = displayMode === 'baht' ? (rUnit * unitPrice) : rUnit;
-      rowRoppSum += rVal;
       monthlyRoppArr[mIdx] += rVal;
     });
-
-    if (!projectRoppMap[projectKey]) {
-      projectRoppMap[projectKey] = { name: projectName, code: projectCode, ropp: 0 };
-    }
-    projectRoppMap[projectKey].ropp += rowRoppSum;
-    productRoppMap[productGroup] = (productRoppMap[productGroup] || 0) + rowRoppSum;
   });
 
-  const projectDealerActMap = {};
-  const projectDealerNameMap = {};
-  const productDealerActMap = {};
-
   matchedDealerList.forEach(item => {
-    const projectKey = item.projectId;
     const productGroup = item.productGroup;
 
     if (selectedMasterProject !== 'all') {
@@ -590,13 +651,7 @@ function updateDealerComparisonCharts() {
     if (matchedMIdx === -1) return;
 
     const actVal = displayMode === 'baht' ? item.netAmount : item.actual;
-
     monthlyDealerActArr[matchedMIdx] += actVal;
-    projectDealerActMap[projectKey] = (projectDealerActMap[projectKey] || 0) + actVal;
-    if (item.projectName && item.projectName !== '-') {
-      projectDealerNameMap[projectKey] = item.projectName;
-    }
-    productDealerActMap[productGroup] = (productDealerActMap[productGroup] || 0) + actVal;
   });
 
   // คำนวณ % Realized รายเดือนสำหรับเส้น Combo Chart
@@ -692,6 +747,74 @@ function updateDealerComparisonCharts() {
       }
     });
   }
+
+  // อัปเดตกราฟ 2 และ 3 โดยใช้ช่วงเวลาอิสระของตัวเอง
+  updateDealerSubCharts();
+}
+
+function updateDealerSubCharts() {
+  if (!parsedDataRowsGlobal || parsedDataRowsGlobal.length === 0) return;
+  const unitSuffix = getUnitSuffix();
+
+  const { startIdx, endIdx } = getEffectiveDealerSubChartsMonthRange();
+  const selectedMonthHeaders = allMonthHeadersGlobal.slice(startIdx, endIdx + 1);
+
+  const projectRoppMap = {};
+  const productRoppMap = {};
+
+  parsedDataRowsGlobal.forEach(row => {
+    const projectCode = (row[0] || '').trim();
+    const projectName = (row[1] || row[2] || projectCode || 'ไม่ระบุชื่อโครงการ').trim();
+    const projectKey = projectCode || projectName;
+    const productGroup = (row[4] || 'อื่นๆ').trim();
+
+    if (dealerOnlyActualMaterialNamesSet.has(productGroup)) return;
+
+    if (selectedMasterProject !== 'all') {
+      if (projectKey !== selectedMasterProject && projectCode !== selectedMasterProject && projectName !== selectedMasterProject) return;
+    }
+    if (!selectedDealerCompProducts.has(productGroup)) return;
+
+    const unitPrice = getUnitPrice(productGroup);
+    let rowRoppSum = 0;
+
+    selectedMonthHeaders.forEach(m => {
+      const rUnit = parseNum(row[m.roppCol]);
+      const rVal = displayMode === 'baht' ? (rUnit * unitPrice) : rUnit;
+      rowRoppSum += rVal;
+    });
+
+    if (!projectRoppMap[projectKey]) {
+      projectRoppMap[projectKey] = { name: projectName, code: projectCode, ropp: 0 };
+    }
+    projectRoppMap[projectKey].ropp += rowRoppSum;
+    productRoppMap[productGroup] = (productRoppMap[productGroup] || 0) + rowRoppSum;
+  });
+
+  const projectDealerActMap = {};
+  const projectDealerNameMap = {};
+  const productDealerActMap = {};
+
+  matchedDealerList.forEach(item => {
+    const projectKey = item.projectId;
+    const productGroup = item.productGroup;
+
+    if (selectedMasterProject !== 'all') {
+      if (item.projectId !== selectedMasterProject && item.projectName !== selectedMasterProject) return;
+    }
+    if (!selectedDealerCompProducts.has(productGroup)) return;
+
+    const matchedMIdx = getDealerItemMonthHeaderIndex(item, selectedMonthHeaders);
+    if (matchedMIdx === -1) return;
+
+    const actVal = displayMode === 'baht' ? item.netAmount : item.actual;
+
+    projectDealerActMap[projectKey] = (projectDealerActMap[projectKey] || 0) + actVal;
+    if (item.projectName && item.projectName !== '-') {
+      projectDealerNameMap[projectKey] = item.projectName;
+    }
+    productDealerActMap[productGroup] = (productDealerActMap[productGroup] || 0) + actVal;
+  });
 
   // กราฟ 2: Top โครงการ
   const allCompProjectKeys = new Set([...Object.keys(projectRoppMap), ...Object.keys(projectDealerActMap)]);
@@ -819,3 +942,7 @@ window.syncDealerCompProductGroups = syncDealerCompProductGroups;
 window.resetDealerCompMonthRange = resetDealerCompMonthRange;
 window.getEffectiveDealerMonthRange = getEffectiveDealerMonthRange;
 window.isDealerItemInDealerMonthRange = isDealerItemInDealerMonthRange;
+window.handleDealerSubChartsMonthRangeChange = handleDealerSubChartsMonthRangeChange;
+window.resetDealerSubChartsMonthRange = resetDealerSubChartsMonthRange;
+window.populateDealerSubChartsMonthSelects = populateDealerSubChartsMonthSelects;
+window.updateDealerSubCharts = updateDealerSubCharts;
