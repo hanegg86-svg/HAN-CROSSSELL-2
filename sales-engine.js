@@ -2145,7 +2145,7 @@ function ensureMergeAndBackupModalsExist() {
             <div id="weeklyAiSummaryPreviewBox" class="hidden p-4 rounded-xl bg-purple-50/80 border border-purple-200 space-y-3">
               <div class="flex flex-wrap justify-between items-center gap-2">
                 <span class="font-bold text-purple-950 flex items-center gap-1.5">
-                  <span>✨</span> <span id="weeklyAiPreviewTitle">ผลสรุปจาก AI (gemini-3.8-flash) — แก้ไขข้อความก่อนเพิ่มลงตารางได้</span>
+                  <span>✨</span> <span id="weeklyAiPreviewTitle">ผลสรุปจาก AI (gemini-4-hydrogen) — แก้ไขข้อความก่อนเพิ่มลงตารางได้</span>
                 </span>
                 <button type="button" onclick="hideWeeklyAiSummaryPreview()" class="text-[11px] text-slate-500 hover:text-rose-600 hover:underline">ปิดกล่องสรุป AI</button>
               </div>
@@ -2506,12 +2506,12 @@ ${combinedRawText}`;
 
     let parsedSummary;
     try {
-      parsedSummary = await _callWeeklyModel('gemini-3.8-flash', {
+      parsedSummary = await _callWeeklyModel('gemini-4-hydrogen', {
         thinkingConfig: { thinkingLevel: 'LOW' },
         responseMimeType: 'application/json'
       }, 22000);
-    } catch (err38) {
-      console.warn('Weekly AI 3.8-flash fallback to 3.5-flash-lite:', err38);
+    } catch (err4h) {
+      console.warn('Weekly AI gemini-4-hydrogen fallback to 3.5-flash-lite:', err4h);
       parsedSummary = await _callWeeklyModel('gemini-3.5-flash-lite', {
         responseMimeType: 'application/json'
       }, 18000);
@@ -2536,7 +2536,7 @@ ${combinedRawText}`;
     if (titleEl) {
       titleEl.textContent = mode === 'by_project'
         ? `ผลสรุปแยกตามรายโครงการจาก AI (${weeklyAiPreviewDraftRows.length} โครงการ) — แก้ไขข้อความก่อนเพิ่มลงตารางได้`
-        : 'ผลสรุปรวมเป็น 1 แถวจาก AI (gemini-3.8-flash) — แก้ไขข้อความก่อนเพิ่มลงตารางได้';
+        : 'ผลสรุปรวมเป็น 1 แถวจาก AI (gemini-4-hydrogen) — แก้ไขข้อความก่อนเพิ่มลงตารางได้';
     }
 
     renderWeeklyAiPreviewRows();
