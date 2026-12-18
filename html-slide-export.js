@@ -264,6 +264,7 @@ function collectInteractiveChartsPayload() {
 
       const productGroup = (row[4] || 'อื่นๆ').trim();
       if (typeof isProductSelectedForForecastPptx === 'function' && !isProductSelectedForForecastPptx(productGroup)) return;
+      if (typeof isForecastProjectProductExcluded === 'function' && isForecastProjectProductExcluded(projectCode, projectName, productGroup)) return;
 
       const unitPrice = getUnitPrice(productGroup);
       if (!forecastProducts[productGroup]) {
@@ -320,6 +321,7 @@ function collectInteractiveChartsPayload() {
 
         const productGroup = (row[4] || 'อื่นๆ').trim();
         if (typeof isProductSelectedForForecastPptx === 'function' && !isProductSelectedForForecastPptx(productGroup)) return;
+        if (typeof isForecastProjectProductExcluded === 'function' && isForecastProjectProductExcluded(projectCode, projectName, productGroup)) return;
 
         const unitPrice = getUnitPrice(productGroup);
         const fUnit = parseNum(row[targetMonth.roppCol]);

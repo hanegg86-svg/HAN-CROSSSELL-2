@@ -1220,15 +1220,19 @@ function getSelectElementOptionText(selectId) {
 }
 
 function getForecastActualFilterNote() {
+  let note = '';
   if (typeof forecastOnlyDealerActual !== 'undefined' && forecastOnlyDealerActual) {
     const manualAddedCount = (typeof manualAddedForecastProducts !== 'undefined' && manualAddedForecastProducts)
       ? Array.from(manualAddedForecastProducts).filter(p => selectedForecastProducts && selectedForecastProducts.has(p)).length
       : 0;
-    return manualAddedCount > 0
+    note += manualAddedCount > 0
       ? ` | กรองสินค้าที่มี Actual (Dealer) + เพิ่มเอง ${manualAddedCount} รายการ`
       : ' | กรองเฉพาะสินค้าที่มี Actual (Dealer)';
   }
-  return '';
+  if (typeof excludedForecastProjectProducts !== 'undefined' && excludedForecastProjectProducts && excludedForecastProjectProducts.size > 0) {
+    note += ` | ตัดออกเฉพาะโครงการ ${excludedForecastProjectProducts.size} รายการ`;
+  }
+  return note;
 }
 
 /**
@@ -1417,6 +1421,7 @@ function computeForecastMatrixForPptx() {
 
     const productGroup = (row[4] || 'อื่นๆ').trim();
     if (!isProductSelectedForForecastPptx(productGroup)) return;
+    if (typeof isForecastProjectProductExcluded === 'function' && isForecastProjectProductExcluded(projectCode, projectName, productGroup)) return;
 
     const unitPrice = getUnitPrice(productGroup);
     const fUnit = parseNum(row[targetMonth.roppCol]);
@@ -1917,6 +1922,7 @@ function renderOffscreenChartPngForSelectedProjects(chartId) {
 
       const productGroup = (row[4] || 'อื่นๆ').trim();
       if (!isProductSelectedForForecastPptx(productGroup)) return;
+      if (typeof isForecastProjectProductExcluded === 'function' && isForecastProjectProductExcluded(projectCode, projectName, productGroup)) return;
 
       const unitPrice = getUnitPrice(productGroup);
       if (!forecastProducts[productGroup]) {
@@ -1980,6 +1986,7 @@ function renderOffscreenChartPngForSelectedProjects(chartId) {
 
       const productGroup = (row[4] || 'อื่นๆ').trim();
       if (!isProductSelectedForForecastPptx(productGroup)) return;
+      if (typeof isForecastProjectProductExcluded === 'function' && isForecastProjectProductExcluded(projectCode, projectName, productGroup)) return;
 
       const unitPrice = getUnitPrice(productGroup);
       const fUnit = parseNum(row[targetMonth.roppCol]);

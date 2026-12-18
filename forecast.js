@@ -155,6 +155,7 @@ function initForecastControls() {
 
   refreshDealerActualForecastSelection(false);
   renderForecastProductCheckboxes();
+  renderForecastExcludedChips();
   updateForecastProductChart();
   updateForecastProjectChart();
   updateForecastMatrix();
@@ -321,6 +322,7 @@ function updateForecastProductChart() {
 
     const productGroup = (row[4] || 'อื่นๆ').trim();
     if (!selectedForecastProducts.has(productGroup)) return;
+    if (typeof isForecastProjectProductExcluded === 'function' && isForecastProjectProductExcluded(projectCode, projectName, productGroup)) return;
 
     const unitPrice = getUnitPrice(productGroup);
 
@@ -387,6 +389,7 @@ function updateForecastProjectChart() {
 
   const projectTotals = {};
   const projectProductMap = {};
+  const projectKeyMap = {};
   const allProductGroups = new Set();
 
   parsedDataRowsGlobal.forEach(row => {
@@ -400,12 +403,14 @@ function updateForecastProjectChart() {
 
     const productGroup = (row[4] || 'อื่นๆ').trim();
     if (!selectedForecastProducts.has(productGroup)) return;
+    if (typeof isForecastProjectProductExcluded === 'function' && isForecastProjectProductExcluded(projectCode, projectName, productGroup)) return;
 
     const unitPrice = getUnitPrice(productGroup);
     const fUnit = parseNum(row[targetMonth.roppCol]);
     const fVal = forecastDisplayMode === 'baht' ? (fUnit * unitPrice) : fUnit;
 
     if (fVal > 0) {
+      projectKeyMap[projectName] = projectKey;
       projectTotals[projectName] = (projectTotals[projectName] || 0) + fVal;
       if (!projectProductMap[projectName]) projectProductMap[projectName] = {};
       projectProductMap[projectName][productGroup] = (projectProductMap[projectName][productGroup] || 0) + fVal;
@@ -442,12 +447,30 @@ function updateForecastProjectChart() {
       options: {
         responsive: true,
         maintainAspectRatio: false,
+        onClick: (evt, elements) => {
+          if (!elements || elements.length === 0) return;
+          const el = elements[0];
+          const ds = chartForecastProjectInstance?.data?.datasets?.[el.datasetIndex];
+          const prodName = ds ? ds.label : '';
+          const projName = topProjects[el.index];
+          const projKey = projectKeyMap[projName] || projName;
+          if (!projName || !prodName) return;
+          if (typeof toggleForecastProjectProductExclusion === 'function') {
+            toggleForecastProjectProductExclusion(projKey, prodName, projName);
+          }
+        },
+        onHover: (evt, elements) => {
+          if (evt && evt.native && evt.native.target) {
+            evt.native.target.style.cursor = (elements && elements.length > 0) ? 'pointer' : 'default';
+          }
+        },
         plugins: {
           legend: { position: 'bottom', labels: { boxWidth: 10, font: { family: 'Prompt', size: 9 } } },
           tooltip: {
             callbacks: {
               title: (items) => topProjects[items[0].dataIndex],
-              label: (context) => `${context.dataset.label}: ${formatNumber(context.raw)} ${unitSuffix}`
+              label: (context) => `${context.dataset.label}: ${formatNumber(context.raw)} ${unitSuffix}`,
+              footer: () => 'คลิกที่แท่งสีเพื่อตัดสินค้านี้ออกเฉพาะโครงการนี้'
             }
           }
         },
@@ -484,6 +507,7 @@ function updateForecastMatrix() {
 
     const productGroup = (row[4] || 'อื่นๆ').trim();
     if (!selectedForecastProducts.has(productGroup)) return;
+    if (typeof isForecastProjectProductExcluded === 'function' && isForecastProjectProductExcluded(projectCode, projectName, productGroup)) return;
 
     const unitPrice = getUnitPrice(productGroup);
     const fUnit = parseNum(row[targetMonth.roppCol]);
@@ -559,9 +583,16 @@ function renderForecastMatrixTable() {
   }
 
   let rowsHtml = filteredProjects.map(p => {
+    const pKey = p.code || p.name;
+    const jsProjKey = escapeJsString(pKey);
+    const jsProjName = escapeJsString(p.name);
     const rowCells = products.map(prod => {
       const val = (matrix[p.name] && matrix[p.name][prod]) || 0;
-      return `<td class="py-2.5 px-3 text-right ${val > 0 ? 'font-medium text-slate-800' : 'text-slate-300'}">${val > 0 ? formatNumber(val) : '-'}</td>`;
+      if (val > 0) {
+        const jsProd = escapeJsString(prod);
+        return `<td onclick="toggleForecastProjectProductExclusion('${jsProjKey}', '${jsProd}', '${jsProjName}')" title="คลิกเพื่อตัด '${escapeHtml(prod)}' ออกจากโครงการ '${escapeHtml(p.name)}'" class="py-2.5 px-3 text-right font-medium text-slate-800 cursor-pointer hover:bg-rose-50 hover:text-rose-700 transition-colors group select-none"><span class="inline-flex items-center justify-end gap-1"><span>${formatNumber(val)}</span><span class="opacity-0 group-hover:opacity-100 text-[10px] text-rose-500 font-bold">✕</span></span></td>`;
+      }
+      return `<td class="py-2.5 px-3 text-right text-slate-300">-</td>`;
     }).join('');
 
     return `
@@ -615,5 +646,51 @@ function exportForecastMatrixToExcel() {
   downloadExcel(excelData, `Forecast_Matrix_${monthName || 'Month'}_${matrixDisplayMode}`, 'Matrix');
 }
 
+
+function renderForecastExcludedChips() {
+  const bar = document.getElementById('forecastExcludedChipsBar');
+  const container = document.getElementById('forecastExcludedChipsContainer');
+  if (!bar || !container) return;
+
+  const list = (typeof excludedForecastProjectProducts !== 'undefined' && excludedForecastProjectProducts)
+    ? Array.from(excludedForecastProjectProducts)
+    : [];
+
+  if (list.length === 0) {
+    container.innerHTML = '';
+    bar.classList.add('hidden');
+    return;
+  }
+
+  bar.classList.remove('hidden');
+  container.innerHTML = list.map(exKey => {
+    const sepIdx = exKey.indexOf('||');
+    const pKey = sepIdx !== -1 ? exKey.slice(0, sepIdx) : exKey;
+    const prod = sepIdx !== -1 ? exKey.slice(sepIdx + 2) : '';
+
+    let projDisplay = (typeof excludedForecastProjectLabels !== 'undefined' && excludedForecastProjectLabels[pKey]) || '';
+    if (!projDisplay && typeof projectsMapGlobal === 'object' && projectsMapGlobal && projectsMapGlobal[pKey]) {
+      projDisplay = projectsMapGlobal[pKey].name || pKey;
+    }
+    if (!projDisplay) projDisplay = pKey;
+
+    const jsProjKey = escapeJsString(pKey);
+    const jsProd = escapeJsString(prod);
+    const jsProjLabel = escapeJsString(projDisplay);
+
+    return `
+      <span class="inline-flex items-center gap-1.5 bg-white text-rose-800 border border-rose-200 px-2.5 py-1 rounded-full text-[11px] font-medium shadow-xs">
+        <span class="truncate max-w-[260px]" title="${escapeHtml(projDisplay)} • ${escapeHtml(prod)}">
+          <strong class="font-semibold">${escapeHtml(projDisplay)}</strong>: ${escapeHtml(prod)}
+        </span>
+        <button type="button" onclick="toggleForecastProjectProductExclusion('${jsProjKey}', '${jsProd}', '${jsProjLabel}')"
+                class="text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-full px-1 font-bold transition-colors"
+                title="คืนค่ารายการนี้">↩</button>
+      </span>
+    `;
+  }).join('');
+}
+
+window.renderForecastExcludedChips = renderForecastExcludedChips;
 window.refreshDealerActualForecastSelection = refreshDealerActualForecastSelection;
 window.handleForecastOnlyDealerActualChange = handleForecastOnlyDealerActualChange;

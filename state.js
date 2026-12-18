@@ -24,6 +24,8 @@ let forecastOnlyDealerActual = false; // ตัวกรองเฉพาะส
 let dealerActualProductGroupsSet = new Set(); // รายชื่อกลุ่มสินค้าที่เคยมี Actual ในไฟล์ Dealer
 let manualAddedForecastProducts = new Set(); // สินค้าที่ไม่มี Actual แต่ผู้ใช้กดเพิ่มเอง
 let manualRemovedForecastProducts = new Set(); // สินค้าที่มี Actual แต่ผู้ใช้กดเอาออกเอง
+let excludedForecastProjectProducts = new Set(); // รายการสินค้าที่ตัดออกเฉพาะบางโครงการในหน้า Forecast (คีย์: "projectKey||productGroup")
+let excludedForecastProjectLabels = {}; // เก็บชื่อโครงการสำหรับแสดงในแถบชิปรายการที่ตัดออก
 
 let salesRawRows = null;
 let dealerRawRows = null;
@@ -494,6 +496,65 @@ function updateUIUnitLabels() {
   if (elModalAct) elModalAct.textContent = `ยอดขายจริงรวม (Act - ${unitText})`;
 }
 
+
+// ==========================================
+// Per-Project Product Exclusion Helpers (Sales Forecast, Matrix, HTML & PPTX)
+// ==========================================
+function getForecastExclusionKey(projectKey, productGroup) {
+  return `${String(projectKey || '').trim()}||${String(productGroup || '').trim()}`;
+}
+
+function isForecastProjectProductExcluded(projectCode, projectName, productGroup) {
+  if (!excludedForecastProjectProducts || excludedForecastProjectProducts.size === 0) return false;
+  const prod = String(productGroup || '').trim();
+  if (!prod) return false;
+  const code = String(projectCode || '').trim();
+  const name = String(projectName || '').trim();
+  const key = code || name;
+  if (key && excludedForecastProjectProducts.has(`${key}||${prod}`)) return true;
+  if (code && excludedForecastProjectProducts.has(`${code}||${prod}`)) return true;
+  if (name && excludedForecastProjectProducts.has(`${name}||${prod}`)) return true;
+  return false;
+}
+
+function toggleForecastProjectProductExclusion(projectKey, productGroup, projectLabel = '') {
+  const pKey = String(projectKey || '').trim();
+  const prod = String(productGroup || '').trim();
+  if (!pKey || !prod) return;
+
+  const exKey = getForecastExclusionKey(pKey, prod);
+  if (excludedForecastProjectProducts.has(exKey)) {
+    excludedForecastProjectProducts.delete(exKey);
+  } else {
+    excludedForecastProjectProducts.add(exKey);
+    if (projectLabel) {
+      excludedForecastProjectLabels[pKey] = String(projectLabel).trim();
+    }
+  }
+
+  if (typeof renderForecastExcludedChips === 'function') renderForecastExcludedChips();
+  if (typeof updateForecastProductChart === 'function') updateForecastProductChart();
+  if (typeof updateForecastProjectChart === 'function') updateForecastProjectChart();
+  if (typeof updateForecastMatrix === 'function') updateForecastMatrix();
+  if (typeof updateActiveFilterStrip === 'function') updateActiveFilterStrip();
+  if (typeof scheduleSaveFilterState === 'function') scheduleSaveFilterState();
+}
+
+function clearAllForecastProjectProductExclusions() {
+  if (!excludedForecastProjectProducts || excludedForecastProjectProducts.size === 0) return;
+  excludedForecastProjectProducts.clear();
+  if (typeof renderForecastExcludedChips === 'function') renderForecastExcludedChips();
+  if (typeof updateForecastProductChart === 'function') updateForecastProductChart();
+  if (typeof updateForecastProjectChart === 'function') updateForecastProjectChart();
+  if (typeof updateForecastMatrix === 'function') updateForecastMatrix();
+  if (typeof updateActiveFilterStrip === 'function') updateActiveFilterStrip();
+  if (typeof scheduleSaveFilterState === 'function') scheduleSaveFilterState();
+}
+
+window.getForecastExclusionKey = getForecastExclusionKey;
+window.isForecastProjectProductExcluded = isForecastProjectProductExcluded;
+window.toggleForecastProjectProductExclusion = toggleForecastProjectProductExclusion;
+window.clearAllForecastProjectProductExclusions = clearAllForecastProjectProductExclusions;
 window.resizeAllDashboardCharts = resizeAllDashboardCharts;
 window.toggleTableFullscreen = toggleTableFullscreen;
 window.getProjectSalesMiniKpi = getProjectSalesMiniKpi;

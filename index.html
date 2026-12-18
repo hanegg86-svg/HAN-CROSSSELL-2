@@ -858,6 +858,18 @@
             </div>
           </div>
 
+          <!-- Excluded Per-Project Products Chips Bar -->
+          <div id="forecastExcludedChipsBar" class="hidden flex flex-wrap items-center justify-between gap-2 bg-rose-50/70 border border-rose-200/80 px-3.5 py-2.5 rounded-2xl">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="text-[11px] font-bold text-rose-900 mr-1">🚫 ตัดออกเฉพาะโครงการ (มีผลทั้งกราฟ, ตาราง, HTML และ PPTX):</span>
+              <div id="forecastExcludedChipsContainer" class="flex flex-wrap items-center gap-1.5"></div>
+            </div>
+            <button type="button" onclick="clearAllForecastProjectProductExclusions()"
+                    class="text-[11px] font-semibold text-rose-700 hover:text-rose-900 bg-white hover:bg-rose-100/70 border border-rose-200 px-2.5 py-1 rounded-lg transition-colors shrink-0">
+              ↩ คืนค่าทั้งหมด
+            </button>
+          </div>
+
           <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
             <!-- Forecast Chart 1: By Product -->
             <div class="flex flex-col bg-slate-50/60 p-4 rounded-2xl border border-slate-100">
@@ -887,7 +899,7 @@
                   <h3 class="text-sm font-bold text-slate-800 flex items-center gap-1.5">
                     <span>🏗️</span> Forecast รายโครงการ
                   </h3>
-                  <p class="text-[11px] text-slate-400">Stacked Bar แยกกลุ่มสินค้า เฉพาะ 1 เดือนที่เลือก</p>
+                  <p class="text-[11px] text-slate-400">Stacked Bar แยกกลุ่มสินค้า เฉพาะ 1 เดือนที่เลือก • คลิกแท่งสีเพื่อตัดสินค้าออกเฉพาะโครงการ</p>
                 </div>
                 <div class="flex items-center gap-1.5 bg-white border border-slate-200 px-2.5 py-1 rounded-xl text-xs">
                   <span class="text-slate-400 font-medium">เดือน:</span>
@@ -907,7 +919,7 @@
                 <h3 class="text-sm font-bold text-slate-900 flex items-center gap-1.5">
                   <span>📑</span> ตาราง Matrix คาดการณ์ยอดขาย (โครงการ × กลุ่มสินค้า)
                 </h3>
-                <p class="text-xs text-slate-400 mt-0.5">ปรับหน่วยแสดงผลแยกจากกราฟได้อิสระ</p>
+                <p class="text-xs text-slate-400 mt-0.5">ปรับหน่วยแสดงผลแยกจากกราฟได้อิสระ • คลิกที่ตัวเลขเพื่อตัดสินค้าออกเฉพาะโครงการ</p>
               </div>
               <div class="flex flex-wrap items-center gap-2">
                 <div class="inline-flex items-center gap-1.5 bg-white border border-slate-200 px-2.5 py-1.5 rounded-xl text-xs font-semibold">
@@ -2087,14 +2099,14 @@
 
   <!-- 9 Modular App Scripts (Updated Query Version ?v=25) -->
   <script src="db.js?v=25"></script>
-  <script src="state.js?v=25"></script>
+  <script src="state.js?v=27"></script>
   <script src="dealer.js?v=39"></script>
-  <script src="forecast.js?v=25"></script>
+  <script src="forecast.js?v=26"></script>
   <script src="site-visit.js?v=34"></script>
-  <script src="sales-engine.js?v=42"></script>
+  <script src="sales-engine.js?v=43"></script>
   <script src="map.js?v=33"></script>
-  <script src="pptx-export.js?v=38"></script>
-  <script src="html-slide-export.js?v=37"></script>
+  <script src="pptx-export.js?v=39"></script>
+  <script src="html-slide-export.js?v=38"></script>
 
   <!-- PWA Service Worker Registration -->
   <script>

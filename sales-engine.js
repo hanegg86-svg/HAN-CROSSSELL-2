@@ -131,6 +131,10 @@ function updateActiveFilterStrip() {
     chips.push(`<span class="filter-active-chip">🔮 Forecast: เฉพาะสินค้าที่มี Actual</span>`);
   }
 
+  if (typeof excludedForecastProjectProducts !== 'undefined' && excludedForecastProjectProducts.size > 0) {
+    chips.push(`<span class="filter-active-chip">🚫 Forecast ตัดออกเฉพาะโครงการ ${excludedForecastProjectProducts.size} รายการ</span>`);
+  }
+
   if (Array.isArray(projectMergeRules) && projectMergeRules.length > 0) {
     const mergedCount = projectMergeRules.reduce((sum, r) => sum + (r.sources ? r.sources.length : 0), 0);
     if (mergedCount > 0) {
@@ -3644,7 +3648,9 @@ function collectCurrentFilterState() {
     forecastProducts: {
       isAll: forecastGroups.length === 0 || (selectedForecastProducts && selectedForecastProducts.size >= forecastGroups.length),
       items: selectedForecastProducts ? Array.from(selectedForecastProducts) : []
-    }
+    },
+    excludedForecastProjectProducts: typeof excludedForecastProjectProducts !== 'undefined' ? Array.from(excludedForecastProjectProducts) : [],
+    excludedForecastProjectLabels: typeof excludedForecastProjectLabels !== 'undefined' ? { ...excludedForecastProjectLabels } : {}
   };
 }
 
@@ -3695,6 +3701,12 @@ function preApplySavedFiltersBeforeDataLoad(saved) {
     forecastOnlyDealerActual = saved.forecastOnlyDealerActual;
     const el = document.getElementById('forecastOnlyDealerActualCheckbox');
     if (el) el.checked = forecastOnlyDealerActual;
+  }
+  if (Array.isArray(saved.excludedForecastProjectProducts) && typeof excludedForecastProjectProducts !== 'undefined') {
+    excludedForecastProjectProducts = new Set(saved.excludedForecastProjectProducts.map(String));
+  }
+  if (saved.excludedForecastProjectLabels && typeof saved.excludedForecastProjectLabels === 'object' && typeof excludedForecastProjectLabels !== 'undefined') {
+    excludedForecastProjectLabels = { ...saved.excludedForecastProjectLabels };
   }
   if (typeof saved.masterProject === 'string' && saved.masterProject.trim()) {
     selectedMasterProject = saved.masterProject;
@@ -3825,6 +3837,7 @@ function postApplySavedFiltersAfterDataLoad(saved) {
   applyMasterProjectFilter();
   if (typeof updateDealerComparisonCharts === 'function') updateDealerComparisonCharts();
   if (typeof renderDealerTable === 'function') renderDealerTable();
+  if (typeof renderForecastExcludedChips === 'function') renderForecastExcludedChips();
   if (typeof updateForecastProductChart === 'function') updateForecastProductChart();
   if (typeof updateForecastProjectChart === 'function') updateForecastProjectChart();
   if (typeof updateForecastMatrix === 'function') updateForecastMatrix();
