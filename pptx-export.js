@@ -195,10 +195,15 @@ function buildAvailableProjectsForPptx() {
 }
 
 const EXPORT_AI_MODEL_STORAGE_KEY = 'sales_analytics_export_ai_model';
-const VALID_EXPORT_AI_PRESETS = ['gemini-3.5-flash-lite', 'gemini-3.8-flash:LOW', 'gemini-3.8-flash:MEDIUM'];
+const VALID_EXPORT_AI_PRESETS = ['gemini-3.5-flash-lite', 'gemini-4-hydrogen:LOW', 'gemini-4-hydrogen:MEDIUM'];
 
 function normalizeExportAiPreset(rawVal) {
-  if (rawVal === 'gemini-3.8-flash') return 'gemini-3.8-flash:LOW';
+  if (rawVal === 'gemini-3.8-flash' || rawVal === 'gemini-3.8-flash:LOW' || rawVal === 'gemini-4-hydrogen') {
+    return 'gemini-4-hydrogen:LOW';
+  }
+  if (rawVal === 'gemini-3.8-flash:MEDIUM') {
+    return 'gemini-4-hydrogen:MEDIUM';
+  }
   if (VALID_EXPORT_AI_PRESETS.includes(rawVal)) return rawVal;
   return 'gemini-3.5-flash-lite';
 }
@@ -213,22 +218,22 @@ function getSelectedExportAiModel() {
 
 function getSelectedExportAiModelLabel() {
   const preset = getSelectedExportAiModel();
-  if (preset === 'gemini-3.8-flash:LOW') return 'gemini-3.8-flash (Low)';
-  if (preset === 'gemini-3.8-flash:MEDIUM') return 'gemini-3.8-flash (Medium)';
+  if (preset === 'gemini-4-hydrogen:LOW') return 'gemini-4-hydrogen (Low)';
+  if (preset === 'gemini-4-hydrogen:MEDIUM') return 'gemini-4-hydrogen (Medium)';
   return 'gemini-3.5-flash-lite';
 }
 
 function updateExportAiModelButtonsUI(rawVal) {
   const active = normalizeExportAiPreset(rawVal);
   const btn35 = document.getElementById('exportAiModelBtn-35');
-  const btn38Low = document.getElementById('exportAiModelBtn-38-low');
-  const btn38Med = document.getElementById('exportAiModelBtn-38-medium');
+  const btn4hLow = document.getElementById('exportAiModelBtn-4h-low');
+  const btn4hMed = document.getElementById('exportAiModelBtn-4h-medium');
   const labelEl = document.getElementById('exportAiModelActiveLabel');
   if (labelEl) {
-    labelEl.textContent = (active === 'gemini-3.8-flash:LOW')
-      ? 'gemini-3.8-flash (Low)'
-      : (active === 'gemini-3.8-flash:MEDIUM')
-        ? 'gemini-3.8-flash (Medium)'
+    labelEl.textContent = (active === 'gemini-4-hydrogen:LOW')
+      ? 'gemini-4-hydrogen (Low)'
+      : (active === 'gemini-4-hydrogen:MEDIUM')
+        ? 'gemini-4-hydrogen (Medium)'
         : 'gemini-3.5-flash-lite';
   }
 
@@ -236,8 +241,8 @@ function updateExportAiModelButtonsUI(rawVal) {
   const idleCls = 'px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition-all bg-white text-purple-800 border-purple-200 hover:bg-purple-50';
 
   if (btn35) btn35.className = (active === 'gemini-3.5-flash-lite') ? activeCls : idleCls;
-  if (btn38Low) btn38Low.className = (active === 'gemini-3.8-flash:LOW') ? activeCls : idleCls;
-  if (btn38Med) btn38Med.className = (active === 'gemini-3.8-flash:MEDIUM') ? activeCls : idleCls;
+  if (btn4hLow) btn4hLow.className = (active === 'gemini-4-hydrogen:LOW') ? activeCls : idleCls;
+  if (btn4hMed) btn4hMed.className = (active === 'gemini-4-hydrogen:MEDIUM') ? activeCls : idleCls;
 }
 
 function setExportAiModel(modelPreset) {
@@ -592,16 +597,16 @@ async function callExecutiveGeminiJson(apiKey, promptText, timeoutMs = 22000) {
     }, 18000);
   }
 
-  const thinkingLevel = (chosenPreset === 'gemini-3.8-flash:MEDIUM') ? 'MEDIUM' : 'LOW';
+  const thinkingLevel = (chosenPreset === 'gemini-4-hydrogen:MEDIUM') ? 'MEDIUM' : 'LOW';
   const effectiveTimeout = (thinkingLevel === 'MEDIUM') ? Math.max(timeoutMs, 45000) : timeoutMs;
 
   try {
-    return await invokeModel('gemini-3.8-flash', {
+    return await invokeModel('gemini-4-hydrogen', {
       thinkingConfig: { thinkingLevel: thinkingLevel },
       responseMimeType: 'application/json'
     }, effectiveTimeout);
-  } catch (err38) {
-    console.warn(`gemini-3.8-flash (${thinkingLevel}) unavailable/timeout, falling back to gemini-3.5-flash-lite:`, err38);
+  } catch (err4h) {
+    console.warn(`gemini-4-hydrogen (${thinkingLevel}) unavailable/timeout, falling back to gemini-3.5-flash-lite:`, err4h);
     return await invokeModel('gemini-3.5-flash-lite', {
       responseMimeType: 'application/json'
     }, 18000);
