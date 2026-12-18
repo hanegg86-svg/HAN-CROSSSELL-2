@@ -309,10 +309,8 @@ function collectInteractiveChartsPayload() {
 
     if (projSelectedMonths.length > 0) {
       const isMultiMonthProj = projSelectedMonths.length > 1;
-      const monthPalette = ['#4f46e5', '#0ea5e9', '#10b981'];
       const projectTotals = {};
-      const projectProductMap = {};
-      const projectMonthTotals = {};
+      const projectMonthProducts = {};
       const allGroups = new Set();
 
       parsedDataRowsGlobal.forEach(row => {
@@ -331,10 +329,9 @@ function collectInteractiveChartsPayload() {
           const fVal = activeForecastMode === 'baht' ? (fUnit * unitPrice) : fUnit;
           if (fVal > 0) {
             projectTotals[projectName] = (projectTotals[projectName] || 0) + fVal;
-            if (!projectProductMap[projectName]) projectProductMap[projectName] = {};
-            projectProductMap[projectName][productGroup] = (projectProductMap[projectName][productGroup] || 0) + fVal;
-            if (!projectMonthTotals[projectName]) projectMonthTotals[projectName] = new Array(projSelectedMonths.length).fill(0);
-            projectMonthTotals[projectName][mIdx] += fVal;
+            if (!projectMonthProducts[projectName]) projectMonthProducts[projectName] = {};
+            if (!projectMonthProducts[projectName][mIdx]) projectMonthProducts[projectName][mIdx] = {};
+            projectMonthProducts[projectName][mIdx][productGroup] = (projectMonthProducts[projectName][mIdx][productGroup] || 0) + fVal;
             allGroups.add(productGroup);
           }
         });
@@ -348,19 +345,22 @@ function collectInteractiveChartsPayload() {
           ? `${projSelectedMonths[0].monthYear} – ${projSelectedMonths[projSelectedMonths.length - 1].monthYear}`
           : projSelectedMonths[0].monthYear;
 
-        const datasets = isMultiMonthProj
-          ? projSelectedMonths.map((m, mIdx) => ({
-              label: m.monthYear,
-              data: topProjects.map(proj => (projectMonthTotals[proj] && projectMonthTotals[proj][mIdx]) || 0),
-              backgroundColor: monthPalette[mIdx % monthPalette.length],
-              borderRadius: 4
-            }))
-          : Array.from(allGroups).map(prod => ({
-              label: prod,
-              data: topProjects.map(proj => (projectProductMap[proj] && projectProductMap[proj][prod]) || 0),
-              backgroundColor: getProductColor(prod),
-              borderRadius: 4
-            })).filter(ds => ds.data.some(v => v > 0));
+        const datasets = [];
+        projSelectedMonths.forEach((m, mIdx) => {
+          Array.from(allGroups).forEach(prod => {
+            const vals = topProjects.map(proj => (projectMonthProducts[proj] && projectMonthProducts[proj][mIdx] && projectMonthProducts[proj][mIdx][prod]) || 0);
+            if (vals.some(v => v > 0)) {
+              datasets.push({
+                label: prod,
+                monthLabel: m.monthYear,
+                stack: m.monthYear,
+                data: vals,
+                backgroundColor: getProductColor(prod),
+                borderRadius: 3
+              });
+            }
+          });
+        });
 
         chartsList.push({
           id: 'htmlChartForecastProject',
@@ -370,13 +370,13 @@ function collectInteractiveChartsPayload() {
             ? `คาดการณ์ยอดขายล่วงหน้า รายโครงการ — เทียบ ${periodLabel} (${forecastUnitSuffix})`
             : `คาดการณ์ยอดขายล่วงหน้า รายโครงการ — ${periodLabel} (${forecastUnitSuffix})`,
           subtitle: isMultiMonthProj
-            ? `เปรียบเทียบยอดคาดการณ์รายเดือน (${projSelectedMonths.length} เดือน) แยกรายโครงการ${actualFilterNote}`
+            ? `เปรียบเทียบรายเดือน (${projSelectedMonths.length} เดือน) แบ่งสีตามกลุ่มสินค้าในแต่ละโครงการ${actualFilterNote}`
             : `สัดส่วนกลุ่มสินค้าที่คาดการณ์ในแต่ละโครงการ${actualFilterNote}`,
           insight: isMultiMonthProj
             ? `ช่วง ${periodLabel}: โครงการเป้าหมายรวมอันดับ 1 คือ "${sortedProjects[0][0]}" (${formatNumber(sortedProjects[0][1])} ${forecastUnitSuffix})`
             : `เดือน ${periodLabel}: โครงการเป้าหมายอันดับ 1 คือ "${sortedProjects[0][0]}" (${formatNumber(sortedProjects[0][1])} ${forecastUnitSuffix})`,
           unitSuffix: forecastUnitSuffix,
-          chartType: isMultiMonthProj ? 'bar_vertical' : 'bar_stacked',
+          chartType: isMultiMonthProj ? 'bar_grouped_stacked' : 'bar_stacked',
           fullLabels: topProjects,
           labels: topProjects.map(p => p.length > 20 ? p.slice(0, 20) + '...' : p),
           datasets: datasets
@@ -2039,7 +2039,8 @@ function buildStandaloneInteractiveHtmlDocument(payload) {
       }
 
       const isHorizontal = cfg.chartType === 'bar_horizontal';
-      const isStacked = cfg.chartType === 'bar_stacked';
+      const isGroupedStacked = cfg.chartType === 'bar_grouped_stacked';
+      const isStacked = cfg.chartType === 'bar_stacked' || isGroupedStacked;
       const isCombo = cfg.chartType === 'combo_monthly';
 
       // แยกการตั้งค่าแกนข้อความ (Category Axis) ออกจากแกนตัวเลข (Numeric Axis) เพื่อไม่ให้เขียนทับ Label เริ่มต้นของ Chart.js
@@ -2062,28 +2063,104 @@ function buildStandaloneInteractiveHtmlDocument(payload) {
         };
       }
 
+      const groupedStackMonthPlugin = {
+        id: 'groupedStackMonthPlugin',
+        afterDatasetsDraw(chart) {
+          if (!isGroupedStacked) return;
+          const { ctx } = chart;
+          const topByBar = new Map();
+          chart.data.datasets.forEach((ds, dsIdx) => {
+            if (!chart.isDatasetVisible(dsIdx)) return;
+            const meta = chart.getDatasetMeta(dsIdx);
+            if (!meta || meta.hidden) return;
+            meta.data.forEach((barEl, dataIdx) => {
+              const val = Number(ds.data[dataIdx] || 0);
+              if (val <= 0) return;
+              const key = dataIdx + '||' + ds.stack;
+              const prev = topByBar.get(key);
+              if (!prev || barEl.y < prev.y) {
+                topByBar.set(key, { x: barEl.x, y: barEl.y, label: ds.monthLabel || ds.stack });
+              }
+            });
+          });
+          ctx.save();
+          ctx.font = '600 10px Prompt, sans-serif';
+          ctx.fillStyle = '#475569';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'bottom';
+          topByBar.forEach(info => {
+            ctx.fillText(info.label, info.x, info.y - 4);
+          });
+          ctx.restore();
+        }
+      };
+
       chartInstances[chartId] = new Chart(canvas.getContext('2d'), {
         type: 'bar',
         data: { labels: cfg.labels, datasets: cfg.datasets },
+        plugins: isGroupedStacked ? [groupedStackMonthPlugin] : [],
         options: {
           indexAxis: isHorizontal ? 'y' : 'x',
           responsive: true,
           maintainAspectRatio: false,
-          interaction: { mode: 'index', axis: isHorizontal ? 'y' : 'x', intersect: false },
+          layout: { padding: { top: isGroupedStacked ? 20 : 4 } },
+          interaction: isGroupedStacked
+            ? { mode: 'nearest', intersect: true }
+            : { mode: 'index', axis: isHorizontal ? 'y' : 'x', intersect: false },
           plugins: {
-            legend: { position: 'top', labels: { font: { family: 'Prompt', size: 12 }, boxWidth: 13 } },
+            legend: {
+              position: 'top',
+              labels: {
+                font: { family: 'Prompt', size: 12 },
+                boxWidth: 13,
+                filter: isGroupedStacked
+                  ? (item, data) => data.datasets.findIndex(d => d.label === item.text) === item.datasetIndex
+                  : undefined
+              },
+              onClick: isGroupedStacked
+                ? (e, legendItem, legend) => {
+                    const ch = legend.chart;
+                    const lbl = legendItem.text;
+                    const show = legendItem.hidden;
+                    ch.data.datasets.forEach((ds, idx) => {
+                      if (ds.label === lbl) ch.setDatasetVisibility(idx, show);
+                    });
+                    ch.update();
+                  }
+                : undefined
+            },
             tooltip: {
+              mode: isGroupedStacked ? 'nearest' : undefined,
+              intersect: isGroupedStacked ? true : undefined,
               callbacks: {
                 title: (items) => {
-                  const idx = items[0]?.dataIndex;
-                  return (cfg.fullLabels && cfg.fullLabels[idx]) ? cfg.fullLabels[idx] : (items[0]?.label || '');
+                  const it = items[0];
+                  if (!it) return '';
+                  const idx = it.dataIndex;
+                  const baseTitle = (cfg.fullLabels && cfg.fullLabels[idx]) ? cfg.fullLabels[idx] : (it.label || '');
+                  return (isGroupedStacked && it.dataset?.monthLabel) ? (baseTitle + ' (' + it.dataset.monthLabel + ')') : baseTitle;
                 },
                 label: (ctx) => {
                   if (ctx.dataset.yAxisID === 'y1') {
                     return \`\${ctx.dataset.label}: \${Number(ctx.raw || 0).toFixed(1)}%\`;
                   }
                   return \`\${ctx.dataset.label}: \${fmtNum(ctx.raw)} \${cfg.unitSuffix}\`;
-                }
+                },
+                footer: isGroupedStacked
+                  ? (items) => {
+                      const it = items[0];
+                      if (!it) return '';
+                      const st = it.dataset?.stack;
+                      const dIdx = it.dataIndex;
+                      let barSum = 0;
+                      it.chart.data.datasets.forEach((ds, i) => {
+                        if (ds.stack === st && it.chart.isDatasetVisible(i)) {
+                          barSum += Number(ds.data[dIdx] || 0);
+                        }
+                      });
+                      return 'รวมเดือน ' + (it.dataset?.monthLabel || st) + ': ' + fmtNum(barSum) + ' ' + cfg.unitSuffix;
+                    }
+                  : undefined
               }
             }
           },

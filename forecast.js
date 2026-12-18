@@ -482,23 +482,58 @@ function updateForecastProjectChart() {
     .map(entry => entry[0]);
 
   const unitSuffix = getForecastUnitSuffix();
-  let datasets;
-  if (isMultiMonth) {
-    datasets = selectedMonths.map((m, mIdx) => ({
-      label: m.monthYear,
-      data: topProjects.map(proj => (projectMonthTotals[proj] && projectMonthTotals[proj][mIdx]) || 0),
-      backgroundColor: FORECAST_PROJ_MONTH_COLORS[mIdx % FORECAST_PROJ_MONTH_COLORS.length],
-      borderRadius: 3
-    }));
-  } else {
-    const productList = Array.from(allProductGroups);
-    datasets = productList.map(prod => ({
-      label: prod,
-      data: topProjects.map(proj => (projectProductMap[proj] && projectProductMap[proj][prod]) || 0),
-      backgroundColor: getProductColor(prod),
-      borderRadius: 2
-    })).filter(ds => ds.data.some(val => val > 0));
-  }
+  const productList = Array.from(allProductGroups);
+  const datasets = [];
+
+  selectedMonths.forEach((m, mIdx) => {
+    productList.forEach(prod => {
+      const vals = topProjects.map(proj => (projectMonthProducts[proj] && projectMonthProducts[proj][mIdx] && projectMonthProducts[proj][mIdx][prod]) || 0);
+      if (vals.some(v => v > 0)) {
+        datasets.push({
+          label: prod,
+          productGroup: prod,
+          monthLabel: m.monthYear,
+          monthIdx: mIdx,
+          stack: m.monthYear,
+          data: vals,
+          backgroundColor: getProductColor(prod),
+          borderRadius: 2
+        });
+      }
+    });
+  });
+
+  const monthStackLabelPlugin = {
+    id: 'monthStackLabelPlugin',
+    afterDatasetsDraw(chart) {
+      if (!isMultiMonth) return;
+      const { ctx } = chart;
+      const topByBar = new Map();
+      chart.data.datasets.forEach((ds, dsIdx) => {
+        if (!chart.isDatasetVisible(dsIdx)) return;
+        const meta = chart.getDatasetMeta(dsIdx);
+        if (!meta || meta.hidden) return;
+        meta.data.forEach((barEl, dataIdx) => {
+          const val = Number(ds.data[dataIdx] || 0);
+          if (val <= 0) return;
+          const key = `${dataIdx}||${ds.stack}`;
+          const prev = topByBar.get(key);
+          if (!prev || barEl.y < prev.y) {
+            topByBar.set(key, { x: barEl.x, y: barEl.y, label: ds.monthLabel || ds.stack });
+          }
+        });
+      });
+      ctx.save();
+      ctx.font = '600 9px Prompt, sans-serif';
+      ctx.fillStyle = '#475569';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'bottom';
+      topByBar.forEach(info => {
+        ctx.fillText(info.label, info.x, info.y - 3);
+      });
+      ctx.restore();
+    }
+  };
 
   const canvasForecastProj = document.getElementById('forecastProjectChart');
   if (canvasForecastProj) {
@@ -510,14 +545,17 @@ function updateForecastProjectChart() {
         labels: topProjects.map(p => p.length > 15 ? p.slice(0, 15) + '...' : p),
         datasets: datasets
       },
+      plugins: [monthStackLabelPlugin],
       options: {
         responsive: true,
         maintainAspectRatio: false,
-        onClick: isMultiMonth ? undefined : (evt, elements) => {
+        layout: { padding: { top: isMultiMonth ? 18 : 4 } },
+        interaction: { mode: 'nearest', intersect: true },
+        onClick: (evt, elements) => {
           if (!elements || elements.length === 0) return;
           const el = elements[0];
           const ds = chartForecastProjectInstance?.data?.datasets?.[el.datasetIndex];
-          const prodName = ds ? ds.label : '';
+          const prodName = ds ? (ds.productGroup || ds.label) : '';
           const projName = topProjects[el.index];
           const projKey = projectKeyMap[projName] || projName;
           if (!projName || !prodName) return;
@@ -525,36 +563,71 @@ function updateForecastProjectChart() {
             toggleForecastProjectProductExclusion(projKey, prodName, projName);
           }
         },
-        onHover: isMultiMonth ? undefined : (evt, elements) => {
+        onHover: (evt, elements) => {
           if (evt && evt.native && evt.native.target) {
             evt.native.target.style.cursor = (elements && elements.length > 0) ? 'pointer' : 'default';
           }
         },
         plugins: {
-          legend: { position: 'bottom', labels: { boxWidth: 10, font: { family: 'Prompt', size: 9 } } },
+          legend: {
+            position: 'bottom',
+            labels: {
+              boxWidth: 10,
+              font: { family: 'Prompt', size: 9 },
+              filter: (legendItem, chartData) =>
+                chartData.datasets.findIndex(d => d.label === legendItem.text) === legendItem.datasetIndex
+            },
+            onClick: (e, legendItem, legend) => {
+              const chart = legend.chart;
+              const targetLabel = legendItem.text;
+              const currentlyHidden = legendItem.hidden;
+              chart.data.datasets.forEach((ds, idx) => {
+                if (ds.label === targetLabel) {
+                  chart.setDatasetVisibility(idx, currentlyHidden);
+                }
+              });
+              chart.update();
+            }
+          },
           tooltip: {
+            mode: 'nearest',
+            intersect: true,
             callbacks: {
-              title: (items) => topProjects[items[0].dataIndex],
+              title: (items) => {
+                const it = items[0];
+                if (!it) return '';
+                const proj = topProjects[it.dataIndex] || '';
+                const mLabel = it.dataset?.monthLabel || '';
+                return isMultiMonth && mLabel ? `${proj} (${mLabel})` : proj;
+              },
               label: (context) => `${context.dataset.label}: ${formatNumber(context.raw)} ${unitSuffix}`,
               footer: (items) => {
-                if (!isMultiMonth) return 'คลิกที่แท่งสีเพื่อตัดสินค้านี้ออกเฉพาะโครงการนี้';
-                const idx = items[0]?.dataIndex;
-                const projName = topProjects[idx];
-                const tot = projectTotals[projName] || 0;
-                const mIdx = items[0]?.datasetIndex;
-                const mProds = (projectMonthProducts[projName] && projectMonthProducts[projName][mIdx]) || {};
-                const topP = Object.entries(mProds).sort((a, b) => b[1] - a[1]).slice(0, 3)
-                  .map(([k, v]) => `• ${k}: ${formatNumber(v)}`);
-                const lines = [`รวม ${selectedMonths.length} เดือน: ${formatNumber(tot)} ${unitSuffix}`];
-                if (topP.length > 0) lines.push(...topP);
+                const it = items[0];
+                if (!it) return '';
+                const dIdx = it.dataIndex;
+                const st = it.dataset?.stack;
+                const mLabel = it.dataset?.monthLabel || '';
+                let singleBarTotal = 0;
+                it.chart.data.datasets.forEach((ds, i) => {
+                  if (ds.stack === st && it.chart.isDatasetVisible(i)) {
+                    singleBarTotal += Number(ds.data[dIdx] || 0);
+                  }
+                });
+                const lines = [];
+                if (isMultiMonth && mLabel) {
+                  lines.push(`รวมเดือน ${mLabel}: ${formatNumber(singleBarTotal)} ${unitSuffix}`);
+                } else {
+                  lines.push(`รวมโครงการนี้: ${formatNumber(singleBarTotal)} ${unitSuffix}`);
+                }
+                lines.push('คลิกที่แท่งสีเพื่อตัดสินค้านี้ออกเฉพาะโครงการนี้');
                 return lines;
               }
             }
           }
         },
         scales: {
-          x: { stacked: !isMultiMonth, ticks: { font: { family: 'Prompt', size: 10 } } },
-          y: { stacked: !isMultiMonth, ticks: { font: { family: 'Prompt', size: 10 }, callback: (v) => v.toLocaleString() } }
+          x: { stacked: true, ticks: { font: { family: 'Prompt', size: 10 } } },
+          y: { stacked: true, ticks: { font: { family: 'Prompt', size: 10 }, callback: (v) => v.toLocaleString() } }
         }
       }
     });

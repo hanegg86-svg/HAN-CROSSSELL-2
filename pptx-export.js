@@ -2018,10 +2018,8 @@ function renderOffscreenChartPngForSelectedProjects(chartId) {
     if (!projSelectedMonths.length) return null;
 
     const isMultiMonthProj = projSelectedMonths.length > 1;
-    const monthPalette = ['#4f46e5', '#0ea5e9', '#10b981'];
     const projectTotals = {};
-    const projectProductMap = {};
-    const projectMonthTotals = {};
+    const projectMonthProducts = {};
     const allGroups = new Set();
 
     parsedDataRowsGlobal.forEach(row => {
@@ -2040,10 +2038,9 @@ function renderOffscreenChartPngForSelectedProjects(chartId) {
         const fVal = activeForecastMode === 'baht' ? (fUnit * unitPrice) : fUnit;
         if (fVal > 0) {
           projectTotals[projectName] = (projectTotals[projectName] || 0) + fVal;
-          if (!projectProductMap[projectName]) projectProductMap[projectName] = {};
-          projectProductMap[projectName][productGroup] = (projectProductMap[projectName][productGroup] || 0) + fVal;
-          if (!projectMonthTotals[projectName]) projectMonthTotals[projectName] = new Array(projSelectedMonths.length).fill(0);
-          projectMonthTotals[projectName][mIdx] += fVal;
+          if (!projectMonthProducts[projectName]) projectMonthProducts[projectName] = {};
+          if (!projectMonthProducts[projectName][mIdx]) projectMonthProducts[projectName][mIdx] = {};
+          projectMonthProducts[projectName][mIdx][productGroup] = (projectMonthProducts[projectName][mIdx][productGroup] || 0) + fVal;
           allGroups.add(productGroup);
         }
       });
@@ -2061,21 +2058,54 @@ function renderOffscreenChartPngForSelectedProjects(chartId) {
         : `เดือน ${periodLabel}: โครงการเป้าหมายอันดับ 1 คือ "${truncateProjectName20(sortedProjects[0][0])}" (${formatNumber(sortedProjects[0][1])} ${forecastUnitSuffix})`;
     }
 
-    const datasets = isMultiMonthProj
-      ? projSelectedMonths.map((m, mIdx) => ({
-          label: `${m.monthYear} (${forecastUnitSuffix})`,
-          data: topProjects.map(proj => (projectMonthTotals[proj] && projectMonthTotals[proj][mIdx]) || 0),
-          backgroundColor: monthPalette[mIdx % monthPalette.length],
-          borderRadius: 4,
-          barPercentage: 0.78
-        }))
-      : Array.from(allGroups).map(prod => ({
-          label: `${prod} (${forecastUnitSuffix})`,
-          data: topProjects.map(proj => (projectProductMap[proj] && projectProductMap[proj][prod]) || 0),
-          backgroundColor: getProductColor(prod),
-          borderRadius: 4,
-          barPercentage: 0.65
-        })).filter(ds => ds.data.some(v => v > 0));
+    const datasets = [];
+    projSelectedMonths.forEach((m, mIdx) => {
+      Array.from(allGroups).forEach(prod => {
+        const vals = topProjects.map(proj => (projectMonthProducts[proj] && projectMonthProducts[proj][mIdx] && projectMonthProducts[proj][mIdx][prod]) || 0);
+        if (vals.some(v => v > 0)) {
+          datasets.push({
+            label: `${prod} (${forecastUnitSuffix})`,
+            monthLabel: m.monthYear,
+            stack: m.monthYear,
+            data: vals,
+            backgroundColor: getProductColor(prod),
+            borderRadius: 3,
+            barPercentage: isMultiMonthProj ? 0.82 : 0.65
+          });
+        }
+      });
+    });
+
+    const pptxMonthLabelPlugin = {
+      id: 'pptxMonthLabelPlugin',
+      afterDatasetsDraw(chart) {
+        if (!isMultiMonthProj) return;
+        const { ctx } = chart;
+        const topByBar = new Map();
+        chart.data.datasets.forEach((ds, dsIdx) => {
+          const meta = chart.getDatasetMeta(dsIdx);
+          if (!meta || meta.hidden) return;
+          meta.data.forEach((barEl, dataIdx) => {
+            const val = Number(ds.data[dataIdx] || 0);
+            if (val <= 0) return;
+            const key = `${dataIdx}||${ds.stack}`;
+            const prev = topByBar.get(key);
+            if (!prev || barEl.y < prev.y) {
+              topByBar.set(key, { x: barEl.x, y: barEl.y, label: ds.monthLabel || ds.stack });
+            }
+          });
+        });
+        ctx.save();
+        ctx.font = 'bold 11px Tahoma, sans-serif';
+        ctx.fillStyle = '#334155';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'bottom';
+        topByBar.forEach(info => {
+          ctx.fillText(info.label, info.x, info.y - 5);
+        });
+        ctx.restore();
+      }
+    };
 
     chartConfig = {
       type: 'bar',
@@ -2083,13 +2113,25 @@ function renderOffscreenChartPngForSelectedProjects(chartId) {
         labels: topProjects.map(p => p.length > 18 ? p.slice(0, 18) + '...' : p),
         datasets: datasets
       },
+      plugins: isMultiMonthProj ? [pptxMonthLabelPlugin] : [],
       options: {
         responsive: false,
         animation: false,
-        plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, padding: 14, font: { family: 'Tahoma', size: 11 } } } },
+        layout: { padding: { top: isMultiMonthProj ? 24 : 6 } },
+        plugins: {
+          legend: {
+            position: 'bottom',
+            labels: {
+              boxWidth: 12,
+              padding: 14,
+              font: { family: 'Tahoma', size: 11 },
+              filter: (item, data) => data.datasets.findIndex(d => d.label === item.text) === item.datasetIndex
+            }
+          }
+        },
         scales: {
-          x: { stacked: !isMultiMonthProj, grid: { display: false }, ticks: { font: { family: 'Tahoma', size: 11 }, color: '#1e293b' } },
-          y: { stacked: !isMultiMonthProj, grid: commonGridOpt, ticks: { font: { family: 'Tahoma', size: 12 }, color: '#475569', callback: (v) => v.toLocaleString() } }
+          x: { stacked: true, grid: { display: false }, ticks: { font: { family: 'Tahoma', size: 11 }, color: '#1e293b' } },
+          y: { stacked: true, grid: commonGridOpt, ticks: { font: { family: 'Tahoma', size: 12 }, color: '#475569', callback: (v) => v.toLocaleString() } }
         }
       }
     };
