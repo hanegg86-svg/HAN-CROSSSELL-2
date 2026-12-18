@@ -388,7 +388,7 @@ function getUnitPrice(productGroup) {
 
 function normalizeYear(yNum, isThaiMonth = false) {
   if (yNum < 100) {
-    if (isThaiMonth || yNum >= 50) {
+    if (yNum >= 50) {
       yNum = (2500 + yNum) - 543;
     } else {
       yNum = 2000 + yNum;
