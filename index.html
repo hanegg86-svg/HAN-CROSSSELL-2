@@ -1728,17 +1728,33 @@
             </label>
           </div>
 
-          <div class="p-3.5 rounded-2xl bg-purple-50/50 border border-purple-200/70">
+          <div class="p-3.5 rounded-2xl bg-purple-50/50 border border-purple-200/70 space-y-2.5">
             <label class="flex items-start gap-2.5 cursor-pointer">
               <input type="checkbox" id="pptxAiSummarizeSiteReportCheckbox" onchange="updatePptxExportPreviewStats()"
                      class="mt-0.5 rounded text-purple-600 focus:ring-purple-500 w-4 h-4 shrink-0">
               <div class="space-y-0.5">
                 <div class="font-bold text-purple-950">✨ ให้ AI สรุปรวม Site Report รายโครงการ (1 โครงการ = 1 สไลด์)</div>
                 <p class="text-[11px] text-purple-800/80 leading-relaxed">
-                  ใช้โมเดล <strong>gemini-3.8-flash</strong> สังเคราะห์รวมรายงานหลายสัปดาห์เป็น 1 หน้าสไลด์ (ไม่แก้ไขข้อมูลต้นฉบับในแอป)
+                  กำลังเลือกใช้โมเดล <strong id="exportAiModelActiveLabel">gemini-3.5-flash-lite</strong> สำหรับสรุปรายงานและหน้า One Page (ไม่แก้ไขข้อมูลต้นฉบับในแอป)
                 </p>
               </div>
             </label>
+
+            <div class="pl-6 flex flex-wrap items-center gap-1.5">
+              <span class="text-[11px] font-semibold text-purple-900 mr-0.5">🤖 เลือกโมเดล AI:</span>
+              <button type="button" id="exportAiModelBtn-35" onclick="setExportAiModel('gemini-3.5-flash-lite')"
+                      class="px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition-all bg-purple-600 text-white border-purple-600 shadow-xs">
+                ⚡ 3.5-flash-lite (เร็ว)
+              </button>
+              <button type="button" id="exportAiModelBtn-38-low" onclick="setExportAiModel('gemini-3.8-flash:LOW')"
+                      class="px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition-all bg-white text-purple-800 border-purple-200 hover:bg-purple-50">
+                🧠 3.8-flash (Low • ไว)
+              </button>
+              <button type="button" id="exportAiModelBtn-38-medium" onclick="setExportAiModel('gemini-3.8-flash:MEDIUM')"
+                      class="px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition-all bg-white text-purple-800 border-purple-200 hover:bg-purple-50">
+                🔥 3.8-flash (Medium • ลึก)
+              </button>
+            </div>
           </div>
         </div>
 
@@ -2075,9 +2091,9 @@
   <script src="dealer.js?v=39"></script>
   <script src="forecast.js?v=25"></script>
   <script src="site-visit.js?v=34"></script>
-  <script src="sales-engine.js?v=41"></script>
+  <script src="sales-engine.js?v=42"></script>
   <script src="map.js?v=33"></script>
-  <script src="pptx-export.js?v=35"></script>
+  <script src="pptx-export.js?v=38"></script>
   <script src="html-slide-export.js?v=37"></script>
 
   <!-- PWA Service Worker Registration -->

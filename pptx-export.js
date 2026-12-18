@@ -194,7 +194,65 @@ function buildAvailableProjectsForPptx() {
   );
 }
 
+const EXPORT_AI_MODEL_STORAGE_KEY = 'sales_analytics_export_ai_model';
+const VALID_EXPORT_AI_PRESETS = ['gemini-3.5-flash-lite', 'gemini-3.8-flash:LOW', 'gemini-3.8-flash:MEDIUM'];
+
+function normalizeExportAiPreset(rawVal) {
+  if (rawVal === 'gemini-3.8-flash') return 'gemini-3.8-flash:LOW';
+  if (VALID_EXPORT_AI_PRESETS.includes(rawVal)) return rawVal;
+  return 'gemini-3.5-flash-lite';
+}
+
+function getSelectedExportAiModel() {
+  try {
+    const saved = localStorage.getItem(EXPORT_AI_MODEL_STORAGE_KEY);
+    if (saved) return normalizeExportAiPreset(saved);
+  } catch (err) {}
+  return 'gemini-3.5-flash-lite';
+}
+
+function getSelectedExportAiModelLabel() {
+  const preset = getSelectedExportAiModel();
+  if (preset === 'gemini-3.8-flash:LOW') return 'gemini-3.8-flash (Low)';
+  if (preset === 'gemini-3.8-flash:MEDIUM') return 'gemini-3.8-flash (Medium)';
+  return 'gemini-3.5-flash-lite';
+}
+
+function updateExportAiModelButtonsUI(rawVal) {
+  const active = normalizeExportAiPreset(rawVal);
+  const btn35 = document.getElementById('exportAiModelBtn-35');
+  const btn38Low = document.getElementById('exportAiModelBtn-38-low');
+  const btn38Med = document.getElementById('exportAiModelBtn-38-medium');
+  const labelEl = document.getElementById('exportAiModelActiveLabel');
+  if (labelEl) {
+    labelEl.textContent = (active === 'gemini-3.8-flash:LOW')
+      ? 'gemini-3.8-flash (Low)'
+      : (active === 'gemini-3.8-flash:MEDIUM')
+        ? 'gemini-3.8-flash (Medium)'
+        : 'gemini-3.5-flash-lite';
+  }
+
+  const activeCls = 'px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition-all bg-purple-600 text-white border-purple-600 shadow-xs';
+  const idleCls = 'px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition-all bg-white text-purple-800 border-purple-200 hover:bg-purple-50';
+
+  if (btn35) btn35.className = (active === 'gemini-3.5-flash-lite') ? activeCls : idleCls;
+  if (btn38Low) btn38Low.className = (active === 'gemini-3.8-flash:LOW') ? activeCls : idleCls;
+  if (btn38Med) btn38Med.className = (active === 'gemini-3.8-flash:MEDIUM') ? activeCls : idleCls;
+}
+
+function setExportAiModel(modelPreset) {
+  const validPreset = normalizeExportAiPreset(modelPreset);
+  try {
+    localStorage.setItem(EXPORT_AI_MODEL_STORAGE_KEY, validPreset);
+  } catch (err) {}
+  updateExportAiModelButtonsUI(validPreset);
+}
+
+window.getSelectedExportAiModel = getSelectedExportAiModel;
+window.setExportAiModel = setExportAiModel;
+
 function openPptxExportModal() {
+  updateExportAiModelButtonsUI(getSelectedExportAiModel());
   const modal = document.getElementById('pptxExportModal');
   if (!modal) {
     alert('ไม่พบหน้าต่าง Export PowerPoint ในหน้าเว็บ กรุณารีเฟรชหน้าจออีกครั้ง');
@@ -459,7 +517,7 @@ async function prepareSummarizedSiteVisitsForPptx(visits, statusTextEl) {
     }
 
     if (statusTextEl) {
-      statusTextEl.textContent = `กำลังให้ AI (gemini-3.8-flash) สรุปโครงการ "${truncateProjectName20(group.projectName)}" (${i + 1}/${groups.length})...`;
+      statusTextEl.textContent = `กำลังให้ AI (${getSelectedExportAiModelLabel()}) สรุปโครงการ "${truncateProjectName20(group.projectName)}" (${i + 1}/${groups.length})...`;
     }
 
     const combinedImages = [];
@@ -491,6 +549,63 @@ async function prepareSummarizedSiteVisitsForPptx(visits, statusTextEl) {
   }
 
   return finalSlidesData;
+}
+
+/**
+ * เรียก Gemini 3.8 Flash (thinkingLevel: LOW) พร้อม Timeout 22 วินาที
+ * หากช้าเกินกำหนดหรือติดโควตา จะสลับไปใช้ gemini-3.5-flash-lite ให้อัตโนมัติเพื่อไม่ให้หน้าจอค้าง
+ */
+async function callExecutiveGeminiJson(apiKey, promptText, timeoutMs = 22000) {
+  async function invokeModel(modelName, genConfig, limitMs) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), limitMs);
+    try {
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: promptText }] }],
+          generationConfig: genConfig
+        })
+      });
+      if (!response.ok) {
+        const errText = await response.text();
+        throw new Error(`HTTP ${response.status} (${modelName}): ${errText}`);
+      }
+      const resData = await response.json();
+      const replyParts = resData?.candidates?.[0]?.content?.parts || [];
+      const textPart = replyParts.find(p => p && !p.thought && typeof p.text === 'string') || replyParts[0];
+      const rawReply = textPart?.text || '{}';
+      const cleanedJsonStr = rawReply.replace(/```json\s*/gi, '').replace(/```\s*/g, '').trim();
+      return JSON.parse(cleanedJsonStr);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  const chosenPreset = getSelectedExportAiModel();
+  if (chosenPreset === 'gemini-3.5-flash-lite') {
+    return await invokeModel('gemini-3.5-flash-lite', {
+      responseMimeType: 'application/json'
+    }, 18000);
+  }
+
+  const thinkingLevel = (chosenPreset === 'gemini-3.8-flash:MEDIUM') ? 'MEDIUM' : 'LOW';
+  const effectiveTimeout = (thinkingLevel === 'MEDIUM') ? Math.max(timeoutMs, 45000) : timeoutMs;
+
+  try {
+    return await invokeModel('gemini-3.8-flash', {
+      thinkingConfig: { thinkingLevel: thinkingLevel },
+      responseMimeType: 'application/json'
+    }, effectiveTimeout);
+  } catch (err38) {
+    console.warn(`gemini-3.8-flash (${thinkingLevel}) unavailable/timeout, falling back to gemini-3.5-flash-lite:`, err38);
+    return await invokeModel('gemini-3.5-flash-lite', {
+      responseMimeType: 'application/json'
+    }, 18000);
+  }
 }
 
 async function summarizeSingleProjectGroupWithAI(group, combinedImages, apiKey) {
@@ -534,30 +649,7 @@ async function summarizeSingleProjectGroupWithAI(group, combinedImages, apiKey) 
 ${rawReportsText}`;
 
   try {
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
-    const response = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: promptText }] }],
-        generationConfig: {
-          thinkingConfig: { thinkingLevel: 'MEDIUM' },
-          responseMimeType: 'application/json'
-        }
-      })
-    });
-
-    if (!response.ok) {
-      const errText = await response.text();
-      throw new Error(`HTTP ${response.status}: ${errText}`);
-    }
-
-    const resData = await response.json();
-    const replyParts = resData?.candidates?.[0]?.content?.parts || [];
-    const textPart = replyParts.find(p => p && !p.thought && typeof p.text === 'string') || replyParts[0];
-    const rawReply = textPart?.text || '{}';
-    const cleanedJsonStr = rawReply.replace(/```json\s*/gi, '').replace(/```\s*/g, '').trim();
-    const parsed = JSON.parse(cleanedJsonStr);
+    const parsed = await callExecutiveGeminiJson(apiKey, promptText, 22000);
 
     const rawRisk = String(parsed.riskLevel || '').trim().toLowerCase();
     let finalRisk = 'Low';
@@ -849,7 +941,7 @@ async function prepareSiteVisitOnePageSummaryData(visits, statusTextEl) {
   if (activeKey && projectSummaries.length > 0) {
     try {
       if (statusTextEl) {
-        statusTextEl.textContent = 'กำลังให้ AI (gemini-3.8-flash) สกัดสินค้าและสรุปสาระสำคัญหน้า One Page...';
+        statusTextEl.textContent = `กำลังให้ AI (${getSelectedExportAiModelLabel()}) สกัดสินค้าและสรุปสาระสำคัญหน้า One Page...`;
       }
 
       const digestInput = projectSummaries.map((p, idx) =>
@@ -882,26 +974,8 @@ async function prepareSiteVisitOnePageSummaryData(visits, statusTextEl) {
 ข้อมูลรายงานทั้ง ${projectSummaries.length} โครงการ:
 ${digestInput}`;
 
-      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
-      const response = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: promptText }] }],
-          generationConfig: {
-            thinkingConfig: { thinkingLevel: 'MEDIUM' },
-            responseMimeType: 'application/json'
-          }
-        })
-      });
-
-      if (response.ok) {
-        const resData = await response.json();
-        const replyParts = resData?.candidates?.[0]?.content?.parts || [];
-        const textPart = replyParts.find(p => p && !p.thought && typeof p.text === 'string') || replyParts[0];
-        const rawReply = textPart?.text || '{}';
-        const cleanedJson = rawReply.replace(/```json\s*/gi, '').replace(/```\s*/g, '').trim();
-        const parsed = JSON.parse(cleanedJson);
+      const parsed = await callExecutiveGeminiJson(apiKey, promptText, 25000);
+      if (parsed) {
 
         if (Array.isArray(parsed.projects)) {
           parsed.projects.forEach((aiProj, idx) => {

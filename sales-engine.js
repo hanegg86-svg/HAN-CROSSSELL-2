@@ -2471,30 +2471,47 @@ ${combinedRawText}`;
 ${combinedRawText}`;
     }
 
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=${encodeURIComponent(activeKey)}`;
-    const response = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: promptText }] }],
-        generationConfig: {
-          thinkingConfig: { thinkingLevel: 'MEDIUM' },
-          responseMimeType: 'application/json'
+    async function _callWeeklyModel(modelName, genConfig, limitMs) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), limitMs);
+      try {
+        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${encodeURIComponent(activeKey)}`;
+        const response = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: promptText }] }],
+            generationConfig: genConfig
+          })
+        });
+        if (!response.ok) {
+          const errBody = await response.text();
+          throw new Error(`HTTP ${response.status} (${modelName}): ${errBody}`);
         }
-      })
-    });
-
-    if (!response.ok) {
-      const errBody = await response.text();
-      throw new Error(`HTTP ${response.status}: ${errBody}`);
+        const resultJson = await response.json();
+        const replyParts = resultJson?.candidates?.[0]?.content?.parts || [];
+        const textPart = replyParts.find(p => p && !p.thought && typeof p.text === 'string') || replyParts[0];
+        const rawReply = textPart?.text || '';
+        const cleanedJsonStr = rawReply.replace(/```json\s*/gi, '').replace(/```\s*/g, '').trim();
+        return JSON.parse(cleanedJsonStr);
+      } finally {
+        clearTimeout(timer);
+      }
     }
 
-    const resultJson = await response.json();
-    const replyParts = resultJson?.candidates?.[0]?.content?.parts || [];
-    const textPart = replyParts.find(p => p && !p.thought && typeof p.text === 'string') || replyParts[0];
-    const rawReply = textPart?.text || '';
-    const cleanedJsonStr = rawReply.replace(/```json\s*/gi, '').replace(/```\s*/g, '').trim();
-    const parsedSummary = JSON.parse(cleanedJsonStr);
+    let parsedSummary;
+    try {
+      parsedSummary = await _callWeeklyModel('gemini-3.8-flash', {
+        thinkingConfig: { thinkingLevel: 'LOW' },
+        responseMimeType: 'application/json'
+      }, 22000);
+    } catch (err38) {
+      console.warn('Weekly AI 3.8-flash fallback to 3.5-flash-lite:', err38);
+      parsedSummary = await _callWeeklyModel('gemini-3.5-flash-lite', {
+        responseMimeType: 'application/json'
+      }, 18000);
+    }
 
     let rawRows = [];
     if (Array.isArray(parsedSummary)) {
