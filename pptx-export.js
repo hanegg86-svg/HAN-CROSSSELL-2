@@ -889,7 +889,7 @@ function countSoldScgProductsInSelectedProjects(groups) {
   return soldProductsSet.size;
 }
 
-async function prepareSiteVisitOnePageSummaryData(visits, statusTextEl) {
+async function prepareSiteVisitOnePageSummaryData(visits, statusTextEl, useAiSummary = true) {
   const groups = groupVisitsByProjectForPptx(visits);
   const soldScgProductCount = countSoldScgProductsInSelectedProjects(groups);
   const galleryPhotos = collectOnePageGalleryPhotos(visits);
@@ -938,7 +938,10 @@ async function prepareSiteVisitOnePageSummaryData(visits, statusTextEl) {
     geminiApiKey = activeKey;
   }
 
-  if (activeKey && projectSummaries.length > 0) {
+  let executiveSummary = '';
+  let aiSummarized = false;
+
+  if (useAiSummary && activeKey && projectSummaries.length > 0) {
     try {
       if (statusTextEl) {
         statusTextEl.textContent = `กำลังให้ AI (${getSelectedExportAiModelLabel()}) สกัดสินค้าและสรุปสาระสำคัญหน้า One Page...`;
@@ -960,8 +963,11 @@ async function prepareSiteVisitOnePageSummaryData(visits, statusTextEl) {
 3. แต่ละโครงการในช่อง "productSummaries" ให้เขียนสั้น กระชับ ตรงประเด็น (1-2 ข้อ หรือไม่เกิน 3 ข้อ ความยาวรวมประมาณ 90-150 ตัวอักษรต่อโครงการ) โดยคงตัวเลข กำหนดการ และประเด็นสำคัญไว้ครบถ้วน
 4. ใช้ชื่อสินค้าให้ถูกต้องตาม SCG (เช่น SCG Roof Truss, ShinkoLite, Metal Sheet, คอนกรีต CPAC, Silo Mortar, Fast Brick)
 
+5. เพิ่มฟิลด์ "executiveSummary" สรุปภาพรวมผู้บริหาร 2-3 ประโยคกระชับ (ความยาวไม่เกิน 260 ตัวอักษร) ครอบคลุมภาพรวมความคืบหน้าหน้างาน สินค้าหลักที่มีโอกาส/กำลังส่งมอบ และประเด็นเสี่ยงหรือสิ่งที่ต้องเร่งติดตามสูงสุด
+
 ตอบกลับเป็น JSON Object บริสุทธิ์เท่านั้น ตามโครงสร้างนี้:
 {
+  "executiveSummary": "สรุปภาพรวมผู้บริหาร 2-3 ประโยคกระชับ จบความสมบูรณ์ ไม่ตัดคำ",
   "projects": [
     {
       "projectKey": "P000...",
@@ -974,9 +980,14 @@ async function prepareSiteVisitOnePageSummaryData(visits, statusTextEl) {
 ข้อมูลรายงานทั้ง ${projectSummaries.length} โครงการ:
 ${digestInput}`;
 
-      const parsed = await callExecutiveGeminiJson(apiKey, promptText, 25000);
+      const parsed = await callExecutiveGeminiJson(activeKey, promptText, 30000);
       if (parsed) {
-
+        aiSummarized = true;
+        if (parsed.executiveSummary && String(parsed.executiveSummary).trim()) {
+          executiveSummary = String(parsed.executiveSummary)
+            .replace(/\.\.\.+$/gm, '')
+            .trim();
+        }
         if (Array.isArray(parsed.projects)) {
           parsed.projects.forEach((aiProj, idx) => {
             const k = String(aiProj.projectKey || '').trim();
@@ -1006,6 +1017,8 @@ ${digestInput}`;
     totalProjects: projectSummaries.length,
     soldScgProductCount,
     totalVisits: visits.length,
+    executiveSummary,
+    aiSummarized,
     projectSummaries,
     galleryPhotos
   };
@@ -1074,10 +1087,32 @@ function addSiteVisitOnePageSummarySlide(pptx, onePageData) {
     });
   });
 
+  const hasExecSummary = Boolean(onePageData.executiveSummary && String(onePageData.executiveSummary).trim());
+  if (hasExecSummary) {
+    const sumY = 2.18;
+    const sumH = 0.62;
+    slide.addShape(pptx.ShapeType.roundRect, {
+      x: 0.45, y: sumY, w: 12.43, h: sumH,
+      fill: { color: 'EEF2FF' },
+      line: { color: 'C7D2FE', width: 1 }
+    });
+    slide.addShape(pptx.ShapeType.rect, {
+      x: 0.45, y: sumY, w: 0.08, h: sumH,
+      fill: { color: PPTX_THEME.indigo }
+    });
+    slide.addText([
+      { text: '✨ AI Executive Summary: ', options: { bold: true, color: PPTX_THEME.indigo } },
+      { text: String(onePageData.executiveSummary).trim(), options: { bold: false, color: PPTX_THEME.slate800 } }
+    ], {
+      x: 0.63, y: sumY + 0.06, w: 12.12, h: sumH - 0.12,
+      fontFace: PPTX_THEME.font, fontSize: 8.8, valign: 'middle'
+    });
+  }
+
   const leftX = 0.45;
   const leftW = 8.15;
-  const bodyY = 2.24;
-  const bodyH = 4.86;
+  const bodyY = hasExecSummary ? 2.88 : 2.24;
+  const bodyH = hasExecSummary ? 4.22 : 4.86;
 
   slide.addShape(pptx.ShapeType.roundRect, {
     x: leftX, y: bodyY, w: leftW, h: bodyH,
@@ -1085,7 +1120,8 @@ function addSiteVisitOnePageSummarySlide(pptx, onePageData) {
     line: { color: PPTX_THEME.borderLight, width: 1 }
   });
 
-  slide.addText(`สรุปสินค้าที่เกี่ยวข้องและสาระสำคัญรายโครงการ (${onePageData.totalProjects} โครงการ)`, {
+  const aiBadgeSuffix = onePageData.aiSummarized ? '  •  ✨ AI สรุป' : '';
+  slide.addText(`สรุปสินค้าที่เกี่ยวข้องและสาระสำคัญรายโครงการ (${onePageData.totalProjects} โครงการ)${aiBadgeSuffix}`, {
     x: leftX + 0.16, y: bodyY + 0.09, w: leftW - 0.32, h: 0.26,
     fontFace: PPTX_THEME.font, fontSize: 10.5, bold: true, color: PPTX_THEME.navy
   });
@@ -2111,7 +2147,7 @@ async function executePptxExport(mode = 'combined') {
 
     let onePageSummaryData = null;
     if (needsSiteSlides && includeOnePage) {
-      onePageSummaryData = await prepareSiteVisitOnePageSummaryData(rawVisits, statusText);
+      onePageSummaryData = await prepareSiteVisitOnePageSummaryData(rawVisits, statusText, useAiSummary);
     }
 
     if (useAiSummary && needsSiteSlides) {

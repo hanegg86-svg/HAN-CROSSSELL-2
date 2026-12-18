@@ -427,7 +427,7 @@ async function executeInteractiveHtmlSlideExport(mode = 'combined') {
 
     let onePageSummaryData = null;
     if (needsSiteSlides && includeOnePage && typeof prepareSiteVisitOnePageSummaryData === 'function') {
-      onePageSummaryData = await prepareSiteVisitOnePageSummaryData(rawVisits, statusText);
+      onePageSummaryData = await prepareSiteVisitOnePageSummaryData(rawVisits, statusText, useAiSummary);
     }
 
     if (useAiSummary && needsSiteSlides && typeof prepareSummarizedSiteVisitsForPptx === 'function') {
@@ -490,6 +490,8 @@ async function executeInteractiveHtmlSlideExport(mode = 'combined') {
       totalProjects: onePageSummaryData.totalProjects,
       soldScgProductCount: onePageSummaryData.soldScgProductCount,
       totalVisits: onePageSummaryData.totalVisits,
+      executiveSummary: onePageSummaryData.executiveSummary || '',
+      aiSummarized: Boolean(onePageSummaryData.aiSummarized),
       projectSummaries: onePageSummaryData.projectSummaries || [],
       galleryPhotos: (onePageSummaryData.galleryPhotos || []).map(p => ({
         projectName: p.projectName || 'หน้างาน',
@@ -1622,10 +1624,17 @@ function buildStandaloneInteractiveHtmlDocument(payload) {
                 </div>
               </div>
 
+              \${op.executiveSummary ? \`
+                <div style="background:linear-gradient(90deg,#eef2ff,#f0f9ff);border:1px solid #c7d2fe;border-left:4px solid #4f46e5;border-radius:10px;padding:8px 12px;margin-bottom:10px;font-size:12px;line-height:1.5;color:#1e293b;">
+                  <strong style="color:#4338ca;">✨ AI Executive Summary:</strong>
+                  <span data-onepage-exec-summary="1" oninput="if(deckData.onePageSummary){deckData.onePageSummary.executiveSummary=this.innerText;}">\${esc(op.executiveSummary)}</span>
+                </div>
+              \` : ''}
+
               <div class="onepage-grid">
                 <div class="panel-box">
                   <div class="table-tools">
-                    <strong style="font-size:13px;">สรุปสินค้าที่เกี่ยวข้องและสาระสำคัญรายโครงการ</strong>
+                    <strong style="font-size:13px;">สรุปสินค้าที่เกี่ยวข้องและสาระสำคัญรายโครงการ \${op.aiSummarized ? '<span style="display:inline-block;margin-left:6px;padding:2px 7px;border-radius:999px;background:#eef2ff;color:#4338ca;font-size:10px;font-weight:700;border:1px solid #c7d2fe;">✨ AI สรุป</span>' : ''}</strong>
                     <select id="onePageRiskFilter" onchange="renderOnePageTableHtml()" style="padding:5px 10px;border:1px solid #cbd5e1;border-radius:8px;font-family:inherit;font-size:12px;">
                       <option value="all">สถานะความเสี่ยงทั้งหมด</option>
                       <option value="High">เฉพาะวิกฤต (High Risk)</option>
@@ -2314,7 +2323,7 @@ function buildStandaloneInteractiveHtmlDocument(payload) {
       if (saveBtn) {
         saveBtn.style.display = (isEditMode || hasUnsavedEdits) ? 'inline-flex' : 'none';
       }
-      document.querySelectorAll('[data-edit-id], [data-onepage-field]').forEach(el => {
+      document.querySelectorAll('[data-edit-id], [data-onepage-field], [data-onepage-exec-summary]').forEach(el => {
         el.contentEditable = isEditMode ? 'true' : 'false';
       });
     }
