@@ -899,11 +899,13 @@
                   <h3 class="text-sm font-bold text-slate-800 flex items-center gap-1.5">
                     <span>🏗️</span> Forecast รายโครงการ
                   </h3>
-                  <p class="text-[11px] text-slate-400">Stacked Bar แยกกลุ่มสินค้า เฉพาะ 1 เดือนที่เลือก • คลิกแท่งสีเพื่อตัดสินค้าออกเฉพาะโครงการ</p>
+                  <p class="text-[11px] text-slate-400">เทียบได้สูงสุด 3 เดือน แยกรายโครงการ (เลือก 1 เดือน = แยกกลุ่มสินค้า คลิกตัดออกได้ • 2–3 เดือน = เทียบรายเดือน)</p>
                 </div>
-                <div class="flex items-center gap-1.5 bg-white border border-slate-200 px-2.5 py-1 rounded-xl text-xs">
-                  <span class="text-slate-400 font-medium">เดือน:</span>
+                <div class="flex items-center gap-1.5 bg-white border border-slate-200 px-2.5 py-1 rounded-xl text-xs shrink-0">
+                  <span class="text-slate-400 font-medium">ตั้งแต่:</span>
                   <select id="forecastProjectSingleMonthSelect" class="bg-transparent text-indigo-700 font-bold focus:outline-none"></select>
+                  <span class="text-slate-300">-</span>
+                  <select id="forecastProjectEndMonthSelect" class="bg-transparent text-indigo-700 font-bold focus:outline-none"></select>
                 </div>
               </div>
               <div class="relative flex-1 min-h-[300px]">
@@ -2101,12 +2103,12 @@
   <script src="db.js?v=25"></script>
   <script src="state.js?v=27"></script>
   <script src="dealer.js?v=39"></script>
-  <script src="forecast.js?v=26"></script>
+  <script src="forecast.js?v=27"></script>
   <script src="site-visit.js?v=34"></script>
-  <script src="sales-engine.js?v=44"></script>
+  <script src="sales-engine.js?v=45"></script>
   <script src="map.js?v=33"></script>
-  <script src="pptx-export.js?v=41"></script>
-  <script src="html-slide-export.js?v=39"></script>
+  <script src="pptx-export.js?v=42"></script>
+  <script src="html-slide-export.js?v=40"></script>
 
   <!-- PWA Service Worker Registration -->
   <script>

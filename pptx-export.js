@@ -1385,7 +1385,10 @@ function collectAvailableChartConfigs() {
     : '';
 
   const fSingleLabel = getSelectElementOptionText('forecastProjectSingleMonthSelect');
-  const forecastSingleSuffix = fSingleLabel ? ` | เดือนที่ดู: ${fSingleLabel}` : '';
+  const fProjEndLabel = getSelectElementOptionText('forecastProjectEndMonthSelect');
+  const forecastSingleSuffix = (fSingleLabel && fProjEndLabel && fSingleLabel !== fProjEndLabel)
+    ? ` | เทียบช่วงเวลา: ${fSingleLabel} - ${fProjEndLabel}`
+    : (fSingleLabel ? ` | เดือนที่ดู: ${fSingleLabel}` : '');
   const actualFilterNote = getForecastActualFilterNote();
 
   const candidates = [
@@ -2009,14 +2012,16 @@ function renderOffscreenChartPngForSelectedProjects(chartId) {
       }
     };
   } else if (chartId === 'forecastProjectChart') {
-    const fSingle = document.getElementById('forecastProjectSingleMonthSelect');
-    const rawFSingle = fSingle ? parseInt(fSingle.value, 10) : NaN;
-    const selectedMonthIdx = !Number.isNaN(rawFSingle) ? rawFSingle : 0;
-    const targetMonth = availableForecastMonths[selectedMonthIdx];
-    if (!targetMonth) return null;
+    const projSelectedMonths = typeof getForecastProjectSelectedMonths === 'function'
+      ? getForecastProjectSelectedMonths()
+      : availableForecastMonths.slice(0, 1);
+    if (!projSelectedMonths.length) return null;
 
+    const isMultiMonthProj = projSelectedMonths.length > 1;
+    const monthPalette = ['#4f46e5', '#0ea5e9', '#10b981'];
     const projectTotals = {};
     const projectProductMap = {};
+    const projectMonthTotals = {};
     const allGroups = new Set();
 
     parsedDataRowsGlobal.forEach(row => {
@@ -2030,31 +2035,47 @@ function renderOffscreenChartPngForSelectedProjects(chartId) {
       if (typeof isForecastProjectProductExcluded === 'function' && isForecastProjectProductExcluded(projectCode, projectName, productGroup)) return;
 
       const unitPrice = getUnitPrice(productGroup);
-      const fUnit = parseNum(row[targetMonth.roppCol]);
-      const fVal = activeForecastMode === 'baht' ? (fUnit * unitPrice) : fUnit;
-
-      if (fVal > 0) {
-        projectTotals[projectName] = (projectTotals[projectName] || 0) + fVal;
-        if (!projectProductMap[projectName]) projectProductMap[projectName] = {};
-        projectProductMap[projectName][productGroup] = (projectProductMap[projectName][productGroup] || 0) + fVal;
-        allGroups.add(productGroup);
-      }
+      projSelectedMonths.forEach((m, mIdx) => {
+        const fUnit = parseNum(row[m.roppCol]);
+        const fVal = activeForecastMode === 'baht' ? (fUnit * unitPrice) : fUnit;
+        if (fVal > 0) {
+          projectTotals[projectName] = (projectTotals[projectName] || 0) + fVal;
+          if (!projectProductMap[projectName]) projectProductMap[projectName] = {};
+          projectProductMap[projectName][productGroup] = (projectProductMap[projectName][productGroup] || 0) + fVal;
+          if (!projectMonthTotals[projectName]) projectMonthTotals[projectName] = new Array(projSelectedMonths.length).fill(0);
+          projectMonthTotals[projectName][mIdx] += fVal;
+          allGroups.add(productGroup);
+        }
+      });
     });
 
     const sortedProjects = Object.entries(projectTotals).sort((a, b) => b[1] - a[1]);
     const topProjects = sortedProjects.slice(0, 8).map(entry => entry[0]);
 
     if (sortedProjects.length > 0) {
-      insightText = `เดือน ${targetMonth.monthYear}: โครงการเป้าหมายอันดับ 1 คือ "${truncateProjectName20(sortedProjects[0][0])}" (${formatNumber(sortedProjects[0][1])} ${forecastUnitSuffix})`;
+      const periodLabel = isMultiMonthProj
+        ? `${projSelectedMonths[0].monthYear} – ${projSelectedMonths[projSelectedMonths.length - 1].monthYear}`
+        : projSelectedMonths[0].monthYear;
+      insightText = isMultiMonthProj
+        ? `ช่วง ${periodLabel}: โครงการเป้าหมายรวมอันดับ 1 คือ "${truncateProjectName20(sortedProjects[0][0])}" (${formatNumber(sortedProjects[0][1])} ${forecastUnitSuffix})`
+        : `เดือน ${periodLabel}: โครงการเป้าหมายอันดับ 1 คือ "${truncateProjectName20(sortedProjects[0][0])}" (${formatNumber(sortedProjects[0][1])} ${forecastUnitSuffix})`;
     }
 
-    const datasets = Array.from(allGroups).map(prod => ({
-      label: `${prod} (${forecastUnitSuffix})`,
-      data: topProjects.map(proj => (projectProductMap[proj] && projectProductMap[proj][prod]) || 0),
-      backgroundColor: getProductColor(prod),
-      borderRadius: 4,
-      barPercentage: 0.65
-    })).filter(ds => ds.data.some(v => v > 0));
+    const datasets = isMultiMonthProj
+      ? projSelectedMonths.map((m, mIdx) => ({
+          label: `${m.monthYear} (${forecastUnitSuffix})`,
+          data: topProjects.map(proj => (projectMonthTotals[proj] && projectMonthTotals[proj][mIdx]) || 0),
+          backgroundColor: monthPalette[mIdx % monthPalette.length],
+          borderRadius: 4,
+          barPercentage: 0.78
+        }))
+      : Array.from(allGroups).map(prod => ({
+          label: `${prod} (${forecastUnitSuffix})`,
+          data: topProjects.map(proj => (projectProductMap[proj] && projectProductMap[proj][prod]) || 0),
+          backgroundColor: getProductColor(prod),
+          borderRadius: 4,
+          barPercentage: 0.65
+        })).filter(ds => ds.data.some(v => v > 0));
 
     chartConfig = {
       type: 'bar',
@@ -2067,8 +2088,8 @@ function renderOffscreenChartPngForSelectedProjects(chartId) {
         animation: false,
         plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, padding: 14, font: { family: 'Tahoma', size: 11 } } } },
         scales: {
-          x: { stacked: true, grid: { display: false }, ticks: { font: { family: 'Tahoma', size: 11 }, color: '#1e293b' } },
-          y: { stacked: true, grid: commonGridOpt, ticks: { font: { family: 'Tahoma', size: 12 }, color: '#475569', callback: (v) => v.toLocaleString() } }
+          x: { stacked: !isMultiMonthProj, grid: { display: false }, ticks: { font: { family: 'Tahoma', size: 11 }, color: '#1e293b' } },
+          y: { stacked: !isMultiMonthProj, grid: commonGridOpt, ticks: { font: { family: 'Tahoma', size: 12 }, color: '#475569', callback: (v) => v.toLocaleString() } }
         }
       }
     };

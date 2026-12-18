@@ -303,14 +303,16 @@ function collectInteractiveChartsPayload() {
       });
     }
 
-    const fSingle = document.getElementById('forecastProjectSingleMonthSelect');
-    const rawFSingle = fSingle ? parseInt(fSingle.value, 10) : NaN;
-    const selectedMonthIdx = !Number.isNaN(rawFSingle) ? rawFSingle : 0;
-    const targetMonth = availableForecastMonths[selectedMonthIdx];
+    const projSelectedMonths = typeof getForecastProjectSelectedMonths === 'function'
+      ? getForecastProjectSelectedMonths()
+      : availableForecastMonths.slice(0, 1);
 
-    if (targetMonth) {
+    if (projSelectedMonths.length > 0) {
+      const isMultiMonthProj = projSelectedMonths.length > 1;
+      const monthPalette = ['#4f46e5', '#0ea5e9', '#10b981'];
       const projectTotals = {};
       const projectProductMap = {};
+      const projectMonthTotals = {};
       const allGroups = new Set();
 
       parsedDataRowsGlobal.forEach(row => {
@@ -324,37 +326,57 @@ function collectInteractiveChartsPayload() {
         if (typeof isForecastProjectProductExcluded === 'function' && isForecastProjectProductExcluded(projectCode, projectName, productGroup)) return;
 
         const unitPrice = getUnitPrice(productGroup);
-        const fUnit = parseNum(row[targetMonth.roppCol]);
-        const fVal = activeForecastMode === 'baht' ? (fUnit * unitPrice) : fUnit;
-
-        if (fVal > 0) {
-          projectTotals[projectName] = (projectTotals[projectName] || 0) + fVal;
-          if (!projectProductMap[projectName]) projectProductMap[projectName] = {};
-          projectProductMap[projectName][productGroup] = (projectProductMap[projectName][productGroup] || 0) + fVal;
-          allGroups.add(productGroup);
-        }
+        projSelectedMonths.forEach((m, mIdx) => {
+          const fUnit = parseNum(row[m.roppCol]);
+          const fVal = activeForecastMode === 'baht' ? (fUnit * unitPrice) : fUnit;
+          if (fVal > 0) {
+            projectTotals[projectName] = (projectTotals[projectName] || 0) + fVal;
+            if (!projectProductMap[projectName]) projectProductMap[projectName] = {};
+            projectProductMap[projectName][productGroup] = (projectProductMap[projectName][productGroup] || 0) + fVal;
+            if (!projectMonthTotals[projectName]) projectMonthTotals[projectName] = new Array(projSelectedMonths.length).fill(0);
+            projectMonthTotals[projectName][mIdx] += fVal;
+            allGroups.add(productGroup);
+          }
+        });
       });
 
       const sortedProjects = Object.entries(projectTotals).sort((a, b) => b[1] - a[1]);
       const topProjects = sortedProjects.slice(0, 8).map(entry => entry[0]);
 
       if (topProjects.length > 0) {
-        const datasets = Array.from(allGroups).map(prod => ({
-          label: prod,
-          data: topProjects.map(proj => (projectProductMap[proj] && projectProductMap[proj][prod]) || 0),
-          backgroundColor: getProductColor(prod),
-          borderRadius: 4
-        })).filter(ds => ds.data.some(v => v > 0));
+        const periodLabel = isMultiMonthProj
+          ? `${projSelectedMonths[0].monthYear} – ${projSelectedMonths[projSelectedMonths.length - 1].monthYear}`
+          : projSelectedMonths[0].monthYear;
+
+        const datasets = isMultiMonthProj
+          ? projSelectedMonths.map((m, mIdx) => ({
+              label: m.monthYear,
+              data: topProjects.map(proj => (projectMonthTotals[proj] && projectMonthTotals[proj][mIdx]) || 0),
+              backgroundColor: monthPalette[mIdx % monthPalette.length],
+              borderRadius: 4
+            }))
+          : Array.from(allGroups).map(prod => ({
+              label: prod,
+              data: topProjects.map(proj => (projectProductMap[proj] && projectProductMap[proj][prod]) || 0),
+              backgroundColor: getProductColor(prod),
+              borderRadius: 4
+            })).filter(ds => ds.data.some(v => v > 0));
 
         chartsList.push({
           id: 'htmlChartForecastProject',
           badge: 'SALES FORECAST',
           badgeColor: '#4338ca',
-          title: `คาดการณ์ยอดขายล่วงหน้า รายโครงการ — ${targetMonth.monthYear} (${forecastUnitSuffix})`,
-          subtitle: `สัดส่วนกลุ่มสินค้าที่คาดการณ์ในแต่ละโครงการ${actualFilterNote}`,
-          insight: `เดือน ${targetMonth.monthYear}: โครงการเป้าหมายอันดับ 1 คือ "${sortedProjects[0][0]}" (${formatNumber(sortedProjects[0][1])} ${forecastUnitSuffix})`,
+          title: isMultiMonthProj
+            ? `คาดการณ์ยอดขายล่วงหน้า รายโครงการ — เทียบ ${periodLabel} (${forecastUnitSuffix})`
+            : `คาดการณ์ยอดขายล่วงหน้า รายโครงการ — ${periodLabel} (${forecastUnitSuffix})`,
+          subtitle: isMultiMonthProj
+            ? `เปรียบเทียบยอดคาดการณ์รายเดือน (${projSelectedMonths.length} เดือน) แยกรายโครงการ${actualFilterNote}`
+            : `สัดส่วนกลุ่มสินค้าที่คาดการณ์ในแต่ละโครงการ${actualFilterNote}`,
+          insight: isMultiMonthProj
+            ? `ช่วง ${periodLabel}: โครงการเป้าหมายรวมอันดับ 1 คือ "${sortedProjects[0][0]}" (${formatNumber(sortedProjects[0][1])} ${forecastUnitSuffix})`
+            : `เดือน ${periodLabel}: โครงการเป้าหมายอันดับ 1 คือ "${sortedProjects[0][0]}" (${formatNumber(sortedProjects[0][1])} ${forecastUnitSuffix})`,
           unitSuffix: forecastUnitSuffix,
-          chartType: 'bar_stacked',
+          chartType: isMultiMonthProj ? 'bar_vertical' : 'bar_stacked',
           fullLabels: topProjects,
           labels: topProjects.map(p => p.length > 20 ? p.slice(0, 20) + '...' : p),
           datasets: datasets

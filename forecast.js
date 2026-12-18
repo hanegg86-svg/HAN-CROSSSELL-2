@@ -103,6 +103,7 @@ function initForecastControls() {
   const fStart = document.getElementById('forecastStartSelect');
   const fEnd = document.getElementById('forecastEndSelect');
   const fSingle = document.getElementById('forecastProjectSingleMonthSelect');
+  const fProjEnd = document.getElementById('forecastProjectEndMonthSelect');
   const mMonth = document.getElementById('matrixMonthSelect');
   const fUnitSelect = document.getElementById('forecastUnitDisplayModeSelect');
   const mUnitSelect = document.getElementById('matrixUnitDisplayModeSelect');
@@ -121,11 +122,13 @@ function initForecastControls() {
   const curFStart = fStart ? fStart.value : null;
   const curFEnd = fEnd ? fEnd.value : null;
   const curFSingle = fSingle ? fSingle.value : null;
+  const curFProjEnd = fProjEnd ? fProjEnd.value : null;
   const curMMonth = mMonth ? mMonth.value : null;
 
   if (fStart) fStart.innerHTML = monthOptionsHtml;
   if (fEnd) fEnd.innerHTML = monthOptionsHtml;
   if (fSingle) fSingle.innerHTML = monthOptionsHtml;
+  if (fProjEnd) fProjEnd.innerHTML = monthOptionsHtml;
   if (mMonth) mMonth.innerHTML = monthOptionsHtml;
 
   if (fStart && curFStart !== null && curFStart !== '' && fStart.querySelector(`option[value="${curFStart}"]`)) {
@@ -145,6 +148,12 @@ function initForecastControls() {
     fSingle.value = curFSingle;
   } else if (fSingle) {
     fSingle.value = "0";
+  }
+
+  if (fProjEnd && curFProjEnd !== null && curFProjEnd !== '' && fProjEnd.querySelector(`option[value="${curFProjEnd}"]`)) {
+    fProjEnd.value = curFProjEnd;
+  } else if (fProjEnd) {
+    fProjEnd.value = fSingle ? fSingle.value : "0";
   }
 
   if (mMonth && curMMonth !== null && curMMonth !== '' && mMonth.querySelector(`option[value="${curMMonth}"]`)) {
@@ -380,15 +389,57 @@ function updateForecastProductChart() {
   }
 }
 
-function updateForecastProjectChart() {
-  const fSingle = document.getElementById('forecastProjectSingleMonthSelect');
-  if (!fSingle || !availableForecastMonths.length) return;
-  const selectedMonthIdx = parseInt(fSingle.value, 10);
-  const targetMonth = availableForecastMonths[selectedMonthIdx];
-  if (!targetMonth) return;
+const FORECAST_PROJ_MONTH_COLORS = ['#4f46e5', '#0ea5e9', '#10b981'];
 
+function getForecastProjectSelectedMonths() {
+  if (!Array.isArray(availableForecastMonths) || availableForecastMonths.length === 0) return [];
+  const fStart = document.getElementById('forecastProjectSingleMonthSelect');
+  const fEnd = document.getElementById('forecastProjectEndMonthSelect');
+  let startIdx = fStart ? parseInt(fStart.value, 10) : 0;
+  if (Number.isNaN(startIdx) || startIdx < 0 || startIdx >= availableForecastMonths.length) startIdx = 0;
+  let endIdx = fEnd ? parseInt(fEnd.value, 10) : startIdx;
+  if (Number.isNaN(endIdx) || endIdx < 0 || endIdx >= availableForecastMonths.length) endIdx = startIdx;
+  if (endIdx < startIdx) endIdx = startIdx;
+  if (endIdx - startIdx >= 3) endIdx = startIdx + 2;
+  return availableForecastMonths.slice(startIdx, endIdx + 1);
+}
+
+function handleForecastProjectRangeChange(e) {
+  const fStart = document.getElementById('forecastProjectSingleMonthSelect');
+  const fEnd = document.getElementById('forecastProjectEndMonthSelect');
+  if (!fStart) return;
+  if (!fEnd) {
+    updateForecastProjectChart();
+    return;
+  }
+  let startIdx = parseInt(fStart.value, 10);
+  let endIdx = parseInt(fEnd.value, 10);
+  if (Number.isNaN(startIdx)) startIdx = 0;
+  if (Number.isNaN(endIdx)) endIdx = startIdx;
+  if (e && e.target && e.target.id === 'forecastProjectSingleMonthSelect') {
+    if (endIdx < startIdx) endIdx = startIdx;
+    if (endIdx - startIdx >= 3) endIdx = startIdx + 2;
+  } else {
+    if (endIdx < startIdx) startIdx = endIdx;
+    if (endIdx - startIdx >= 3) startIdx = endIdx - 2;
+  }
+  fStart.value = String(startIdx);
+  fEnd.value = String(endIdx);
+  updateForecastProjectChart();
+}
+
+window.getForecastProjectSelectedMonths = getForecastProjectSelectedMonths;
+window.handleForecastProjectRangeChange = handleForecastProjectRangeChange;
+
+function updateForecastProjectChart() {
+  const selectedMonths = getForecastProjectSelectedMonths();
+  if (!selectedMonths.length) return;
+
+  const isMultiMonth = selectedMonths.length > 1;
   const projectTotals = {};
   const projectProductMap = {};
+  const projectMonthTotals = {};
+  const projectMonthProducts = {};
   const projectKeyMap = {};
   const allProductGroups = new Set();
 
@@ -406,16 +457,23 @@ function updateForecastProjectChart() {
     if (typeof isForecastProjectProductExcluded === 'function' && isForecastProjectProductExcluded(projectCode, projectName, productGroup)) return;
 
     const unitPrice = getUnitPrice(productGroup);
-    const fUnit = parseNum(row[targetMonth.roppCol]);
-    const fVal = forecastDisplayMode === 'baht' ? (fUnit * unitPrice) : fUnit;
 
-    if (fVal > 0) {
-      projectKeyMap[projectName] = projectKey;
-      projectTotals[projectName] = (projectTotals[projectName] || 0) + fVal;
-      if (!projectProductMap[projectName]) projectProductMap[projectName] = {};
-      projectProductMap[projectName][productGroup] = (projectProductMap[projectName][productGroup] || 0) + fVal;
-      allProductGroups.add(productGroup);
-    }
+    selectedMonths.forEach((m, mIdx) => {
+      const fUnit = parseNum(row[m.roppCol]);
+      const fVal = forecastDisplayMode === 'baht' ? (fUnit * unitPrice) : fUnit;
+      if (fVal > 0) {
+        projectKeyMap[projectName] = projectKey;
+        projectTotals[projectName] = (projectTotals[projectName] || 0) + fVal;
+        if (!projectProductMap[projectName]) projectProductMap[projectName] = {};
+        projectProductMap[projectName][productGroup] = (projectProductMap[projectName][productGroup] || 0) + fVal;
+        if (!projectMonthTotals[projectName]) projectMonthTotals[projectName] = new Array(selectedMonths.length).fill(0);
+        projectMonthTotals[projectName][mIdx] += fVal;
+        if (!projectMonthProducts[projectName]) projectMonthProducts[projectName] = {};
+        if (!projectMonthProducts[projectName][mIdx]) projectMonthProducts[projectName][mIdx] = {};
+        projectMonthProducts[projectName][mIdx][productGroup] = (projectMonthProducts[projectName][mIdx][productGroup] || 0) + fVal;
+        allProductGroups.add(productGroup);
+      }
+    });
   });
 
   const topProjects = Object.entries(projectTotals)
@@ -424,15 +482,23 @@ function updateForecastProjectChart() {
     .map(entry => entry[0]);
 
   const unitSuffix = getForecastUnitSuffix();
-  const productList = Array.from(allProductGroups);
-  const datasets = productList.map(prod => {
-    return {
+  let datasets;
+  if (isMultiMonth) {
+    datasets = selectedMonths.map((m, mIdx) => ({
+      label: m.monthYear,
+      data: topProjects.map(proj => (projectMonthTotals[proj] && projectMonthTotals[proj][mIdx]) || 0),
+      backgroundColor: FORECAST_PROJ_MONTH_COLORS[mIdx % FORECAST_PROJ_MONTH_COLORS.length],
+      borderRadius: 3
+    }));
+  } else {
+    const productList = Array.from(allProductGroups);
+    datasets = productList.map(prod => ({
       label: prod,
       data: topProjects.map(proj => (projectProductMap[proj] && projectProductMap[proj][prod]) || 0),
       backgroundColor: getProductColor(prod),
       borderRadius: 2
-    };
-  }).filter(ds => ds.data.some(val => val > 0));
+    })).filter(ds => ds.data.some(val => val > 0));
+  }
 
   const canvasForecastProj = document.getElementById('forecastProjectChart');
   if (canvasForecastProj) {
@@ -447,7 +513,7 @@ function updateForecastProjectChart() {
       options: {
         responsive: true,
         maintainAspectRatio: false,
-        onClick: (evt, elements) => {
+        onClick: isMultiMonth ? undefined : (evt, elements) => {
           if (!elements || elements.length === 0) return;
           const el = elements[0];
           const ds = chartForecastProjectInstance?.data?.datasets?.[el.datasetIndex];
@@ -459,7 +525,7 @@ function updateForecastProjectChart() {
             toggleForecastProjectProductExclusion(projKey, prodName, projName);
           }
         },
-        onHover: (evt, elements) => {
+        onHover: isMultiMonth ? undefined : (evt, elements) => {
           if (evt && evt.native && evt.native.target) {
             evt.native.target.style.cursor = (elements && elements.length > 0) ? 'pointer' : 'default';
           }
@@ -470,13 +536,25 @@ function updateForecastProjectChart() {
             callbacks: {
               title: (items) => topProjects[items[0].dataIndex],
               label: (context) => `${context.dataset.label}: ${formatNumber(context.raw)} ${unitSuffix}`,
-              footer: () => 'คลิกที่แท่งสีเพื่อตัดสินค้านี้ออกเฉพาะโครงการนี้'
+              footer: (items) => {
+                if (!isMultiMonth) return 'คลิกที่แท่งสีเพื่อตัดสินค้านี้ออกเฉพาะโครงการนี้';
+                const idx = items[0]?.dataIndex;
+                const projName = topProjects[idx];
+                const tot = projectTotals[projName] || 0;
+                const mIdx = items[0]?.datasetIndex;
+                const mProds = (projectMonthProducts[projName] && projectMonthProducts[projName][mIdx]) || {};
+                const topP = Object.entries(mProds).sort((a, b) => b[1] - a[1]).slice(0, 3)
+                  .map(([k, v]) => `• ${k}: ${formatNumber(v)}`);
+                const lines = [`รวม ${selectedMonths.length} เดือน: ${formatNumber(tot)} ${unitSuffix}`];
+                if (topP.length > 0) lines.push(...topP);
+                return lines;
+              }
             }
           }
         },
         scales: {
-          x: { stacked: true, ticks: { font: { family: 'Prompt', size: 10 } } },
-          y: { stacked: true, ticks: { font: { family: 'Prompt', size: 10 }, callback: (v) => v.toLocaleString() } }
+          x: { stacked: !isMultiMonth, ticks: { font: { family: 'Prompt', size: 10 } } },
+          y: { stacked: !isMultiMonth, ticks: { font: { family: 'Prompt', size: 10 }, callback: (v) => v.toLocaleString() } }
         }
       }
     });

@@ -3643,6 +3643,7 @@ function collectCurrentFilterState() {
     forecastStart: document.getElementById('forecastStartSelect')?.value ?? '',
     forecastEnd: document.getElementById('forecastEndSelect')?.value ?? '',
     forecastSingleMonth: document.getElementById('forecastProjectSingleMonthSelect')?.value ?? '',
+    forecastProjectEndMonth: document.getElementById('forecastProjectEndMonthSelect')?.value ?? '',
     matrixMonth: document.getElementById('matrixMonthSelect')?.value ?? '',
     matrixSearch: document.getElementById('matrixSearchInput')?.value || '',
     forecastProducts: {
@@ -3823,6 +3824,7 @@ function postApplySavedFiltersAfterDataLoad(saved) {
   setSelectIfValid('forecastStartSelect', saved.forecastStart);
   setSelectIfValid('forecastEndSelect', saved.forecastEnd);
   setSelectIfValid('forecastProjectSingleMonthSelect', saved.forecastSingleMonth);
+  setSelectIfValid('forecastProjectEndMonthSelect', saved.forecastProjectEndMonth !== undefined && saved.forecastProjectEndMonth !== '' ? saved.forecastProjectEndMonth : saved.forecastSingleMonth);
   setSelectIfValid('matrixMonthSelect', saved.matrixMonth);
   setValIfPresent('matrixSearchInput', saved.matrixSearch);
 
@@ -3860,7 +3862,7 @@ function attachAutoFilterPersistenceListeners() {
     'dealerSubChartsStartMonthSelect', 'dealerSubChartsEndMonthSelect',
     'dealerYearFilter', 'dealerMonthFilter', 'dealerSearchInput',
     'forecastUnitDisplayModeSelect', 'matrixUnitDisplayModeSelect', 'forecastOnlyDealerActualCheckbox',
-    'forecastStartSelect', 'forecastEndSelect', 'forecastProjectSingleMonthSelect',
+    'forecastStartSelect', 'forecastEndSelect', 'forecastProjectSingleMonthSelect', 'forecastProjectEndMonthSelect',
     'matrixMonthSelect', 'matrixSearchInput'
   ]);
 
@@ -4145,7 +4147,8 @@ async function initializeSalesEngineApp() {
 
   document.getElementById('forecastStartSelect')?.addEventListener('change', handleForecastProductRangeChange);
   document.getElementById('forecastEndSelect')?.addEventListener('change', handleForecastProductRangeChange);
-  document.getElementById('forecastProjectSingleMonthSelect')?.addEventListener('change', updateForecastProjectChart);
+  document.getElementById('forecastProjectSingleMonthSelect')?.addEventListener('change', handleForecastProjectRangeChange);
+  document.getElementById('forecastProjectEndMonthSelect')?.addEventListener('change', handleForecastProjectRangeChange);
   document.getElementById('matrixMonthSelect')?.addEventListener('change', updateForecastMatrix);
   document.getElementById('matrixSearchInput')?.addEventListener('input', renderForecastMatrixTable);
 
