@@ -511,18 +511,15 @@ async function prepareSummarizedSiteVisitsForPptx(visits, statusTextEl) {
     throw new Error('MISSING_GEMINI_API_KEY');
   }
 
-  const finalSlidesData = [];
+  const finalSlidesData = new Array(groups.length);
+  const multiVisitEntries = [];
 
   for (let i = 0; i < groups.length; i++) {
     const group = groups[i];
 
     if (group.items.length === 1) {
-      finalSlidesData.push(group.items[0]);
+      finalSlidesData[i] = group.items[0];
       continue;
-    }
-
-    if (statusTextEl) {
-      statusTextEl.textContent = `กำลังให้ AI (${getSelectedExportAiModelLabel()}) สรุปโครงการ "${truncateProjectName20(group.projectName)}" (${i + 1}/${groups.length})...`;
     }
 
     const combinedImages = [];
@@ -548,9 +545,43 @@ async function prepareSummarizedSiteVisitsForPptx(visits, statusTextEl) {
     });
 
     combinedImages.sort((a, b) => (b.isCover ? 1 : 0) - (a.isCover ? 1 : 0));
+    multiVisitEntries.push({
+      originalIndex: i,
+      projectKey: (group.projectId && group.projectId !== '-') ? group.projectId : group.projectName,
+      group,
+      combinedImages
+    });
+  }
 
-    const summarizedItem = await summarizeSingleProjectGroupWithAI(group, combinedImages, activeKey);
-    finalSlidesData.push(summarizedItem);
+  // รวมส่งแบบ Batch สูงสุด 5 โครงการต่อ 1 API Request เพื่อประหยัดโควตา RPM
+  const BATCH_SIZE = 5;
+  const totalBatches = Math.ceil(multiVisitEntries.length / BATCH_SIZE);
+
+  for (let b = 0; b < totalBatches; b++) {
+    const batch = multiVisitEntries.slice(b * BATCH_SIZE, (b + 1) * BATCH_SIZE);
+    if (statusTextEl) {
+      statusTextEl.textContent = totalBatches > 1
+        ? `กำลังให้ AI (${getSelectedExportAiModelLabel()}) สรุปแบบ Batch ชุดที่ ${b + 1}/${totalBatches} (${batch.length} โครงการ)...`
+        : `กำลังให้ AI (${getSelectedExportAiModelLabel()}) สรุปรวม ${batch.length} โครงการใน 1 Request...`;
+    }
+
+    if (batch.length === 1) {
+      const entry = batch[0];
+      finalSlidesData[entry.originalIndex] = await summarizeSingleProjectGroupWithAI(
+        entry.group,
+        entry.combinedImages,
+        activeKey
+      );
+    } else {
+      const batchResults = await summarizeProjectGroupsBatchWithAI(batch, activeKey);
+      batch.forEach((entry, idx) => {
+        finalSlidesData[entry.originalIndex] = batchResults[idx];
+      });
+    }
+
+    if (b < totalBatches - 1) {
+      await new Promise(resolve => setTimeout(resolve, 600));
+    }
   }
 
   return finalSlidesData;
@@ -610,6 +641,129 @@ async function callExecutiveGeminiJson(apiKey, promptText, timeoutMs = 22000) {
     return await invokeModel('gemini-3.5-flash-lite', {
       responseMimeType: 'application/json'
     }, 18000);
+  }
+}
+
+function buildFallbackSummarizedProjectItem(group, combinedImages) {
+  const allVisitDatesStr = collectAllUniqueVisitDates(group.items);
+  const sortedItems = [...group.items].sort(
+    (a, b) => parseVisitDateTimestamp(a.visitDate) - parseVisitDateTimestamp(b.visitDate)
+  );
+  const uniqueValues = (arr) => Array.from(new Set(arr.map(x => String(x || '').trim()).filter(x => x && x !== '-')));
+  const contractors = uniqueValues(sortedItems.map(it => it.contractor));
+  const progressList = uniqueValues(sortedItems.map(it => it.siteProgress));
+  const forecastList = uniqueValues(sortedItems.map(it => it.materialForecast));
+  let issuesList = uniqueValues(sortedItems.map(it => it.issuesAndRisks));
+  if (issuesList.length > 1) {
+    const nonNormalIssues = issuesList.filter(txt => !txt.includes('หน้างานดำเนินไปตามแผนงานปกติ'));
+    if (nonNormalIssues.length > 0) issuesList = nonNormalIssues;
+  }
+  const actionsList = uniqueValues(sortedItems.map(it => it.nextWeekActions));
+
+  let highestRisk = 'Low';
+  if (sortedItems.some(it => it.riskLevel === 'High')) highestRisk = 'High';
+  else if (sortedItems.some(it => it.riskLevel === 'Medium')) highestRisk = 'Medium';
+
+  return {
+    projectId: group.projectId || '-',
+    projectName: group.projectName,
+    contractor: contractors.join(', ') || '-',
+    visitDate: allVisitDatesStr || '-',
+    siteProgress: progressList.join('\n• ') ? (progressList.length > 1 ? `• ${progressList.join('\n• ')}` : progressList[0]) : '-',
+    materialForecast: forecastList.join('\n• ') ? (forecastList.length > 1 ? `• ${forecastList.join('\n• ')}` : forecastList[0]) : '-',
+    issuesAndRisks: issuesList.join('\n• ') ? (issuesList.length > 1 ? `• ${issuesList.join('\n• ')}` : issuesList[0]) : '-',
+    nextWeekActions: actionsList.join('\n• ') ? (actionsList.length > 1 ? `• ${actionsList.join('\n• ')}` : actionsList[0]) : '-',
+    riskLevel: highestRisk,
+    images: combinedImages,
+    imageData: combinedImages.length > 0 ? combinedImages[0].base64Data : '',
+    mimeType: combinedImages.length > 0 ? combinedImages[0].mimeType : ''
+  };
+}
+
+async function summarizeProjectGroupsBatchWithAI(batchEntries, apiKey) {
+  const projectsInput = batchEntries.map((entry, pIdx) => {
+    const sortedItems = [...entry.group.items].sort(
+      (a, b) => parseVisitDateTimestamp(a.visitDate) - parseVisitDateTimestamp(b.visitDate)
+    );
+    const reportsText = sortedItems.map((item, idx) =>
+      `  [รายงานย่อยที่ ${idx + 1}] วันที่: ${item.visitDate || '-'} | ผู้รับเหมา: ${item.contractor || '-'} | ความเสี่ยง: ${item.riskLevel || 'Low'}\n` +
+      `    - ความคืบหน้า & สินค้า: ${item.siteProgress || '-'}\n` +
+      `    - แผนเรียกสินค้า: ${item.materialForecast || '-'}\n` +
+      `    - ปัญหา/ความเสี่ยง: ${item.issuesAndRisks || '-'}\n` +
+      `    - แผนติดตามต่อ: ${item.nextWeekActions || '-'}`
+    ).join('\n');
+
+    return `=== [โครงการที่ ${pIdx + 1}] projectKey="${entry.projectKey}" | ชื่อโครงการ: ${entry.group.projectName} (${entry.group.projectId || '-'}) ===\n${reportsText}`;
+  }).join('\n\n');
+
+  const promptText = `คุณคือผู้ช่วยวิศวกรและผู้จัดการฝ่ายขายโครงการก่อสร้าง (SCG B2B Sales) จงสังเคราะห์และสรุปรวมรายงานการเข้าเยี่ยมหน้างาน (Site Visit) ของทั้ง ${batchEntries.length} โครงการต่อไปนี้ แยกสรุปทีละโครงการเพื่อจัดวางลงในสไลด์ PowerPoint (1 โครงการ = 1 สไลด์)
+
+ข้อกำหนดสำคัญในการเขียนเพื่อให้อ่านง่าย กระชับ และพอดีกรอบสไลด์:
+1. ห้ามนำข้อความของแต่ละสัปดาห์มาต่อกันด้วยเครื่องหมาย "|" ให้ "ยุบรวมเรื่องเดียวกันที่อัปเดตซ้ำข้ามสัปดาห์" โดยยึดสถานะล่าสุดเป็นหลัก และตัดคำฟุ่มเฟือยออก
+2. ในช่อง "issuesAndRisks": หากสัปดาห์เก่าเคยระบุว่า "ไม่มีปัญหา/หน้างานปกติ" แต่สัปดาห์ถัดมามีปัญหา ให้ตัดข้อความไม่มีปัญหาทิ้ง แสดงเฉพาะปัญหาหรือความเสี่ยงจริง
+3. เขียนเป็นข้อสั้นๆ (ขึ้นต้นแต่ละข้อด้วย "• ") หัวข้อละ 2-3 ข้อ จบประโยคสมบูรณ์ ห้ามตัดจบด้วย "..." ความยาวประมาณ 200-260 ตัวอักษรต่อช่อง โดยเก็บตัวเลข ชื่อสินค้า คู่แข่ง และกำหนดการสำคัญไว้ครบถ้วน
+4. ค่า "riskLevel" ต้องเป็นภาษาอังกฤษคำใดคำหนึ่งเท่านั้น คือ "Low" หรือ "Medium" หรือ "High"
+5. ต้องส่งกลับครบทุกโครงการจำนวน ${batchEntries.length} รายการ โดยระบุ "projectKey" ให้ตรงตามข้อมูลต้นฉบับทุกตัวอักษร
+
+ตอบกลับเป็น JSON Object บริสุทธิ์เท่านั้น ตามโครงสร้างนี้:
+{
+  "projects": [
+    {
+      "projectKey": "P000...",
+      "contractor": "รายชื่อบริษัทผู้รับเหมาทั้งหมดที่เกี่ยวข้อง (คั่นด้วยเครื่องหมายจุลภาค)",
+      "visitDate": "วันที่เข้าตรวจทั้งหมดเรียงตามลำดับ คั่นด้วยเครื่องหมายจุลภาค",
+      "siteProgress": "• สรุปความคืบหน้าและสินค้าล่าสุด (~220-260 ตัวอักษร)",
+      "materialForecast": "• สรุปแผนเรียกสินค้าและปริมาณ (~200-250 ตัวอักษร)",
+      "issuesAndRisks": "• สรุปปัญหาและความเสี่ยง (หากไม่มีให้ระบุ • หน้างานดำเนินไปตามแผนงานปกติ)",
+      "nextWeekActions": "• สรุปสิ่งที่ต้องติดตามต่อ (~200-240 ตัวอักษร)",
+      "riskLevel": "Low"
+    }
+  ]
+}
+
+ข้อมูลรายงานทั้ง ${batchEntries.length} โครงการ (เรียงจากเก่าไปล่าสุด):
+${projectsInput}`;
+
+  try {
+    const parsed = await callExecutiveGeminiJson(apiKey, promptText, 38000);
+    const aiList = Array.isArray(parsed?.projects)
+      ? parsed.projects
+      : (Array.isArray(parsed) ? parsed : []);
+
+    return batchEntries.map((entry, idx) => {
+      const matched = aiList.find(p => {
+        const k = String(p?.projectKey || '').trim();
+        return k && (k === entry.projectKey || k === entry.group.projectId || k === entry.group.projectName);
+      }) || aiList[idx];
+
+      if (!matched || typeof matched !== 'object') {
+        return buildFallbackSummarizedProjectItem(entry.group, entry.combinedImages);
+      }
+
+      const rawRisk = String(matched.riskLevel || '').trim().toLowerCase();
+      let finalRisk = 'Low';
+      if (rawRisk.includes('high') || rawRisk.includes('วิกฤต')) finalRisk = 'High';
+      else if (rawRisk.includes('med') || rawRisk.includes('เฝ้าระวัง')) finalRisk = 'Medium';
+
+      const allVisitDatesStr = collectAllUniqueVisitDates(entry.group.items);
+      return {
+        projectId: entry.group.projectId || '-',
+        projectName: entry.group.projectName,
+        contractor: String(matched.contractor || '-').trim(),
+        visitDate: allVisitDatesStr || String(matched.visitDate || '-').trim(),
+        siteProgress: String(matched.siteProgress || '-').trim(),
+        materialForecast: String(matched.materialForecast || '-').trim(),
+        issuesAndRisks: String(matched.issuesAndRisks || '-').trim(),
+        nextWeekActions: String(matched.nextWeekActions || '-').trim(),
+        riskLevel: finalRisk,
+        images: entry.combinedImages,
+        imageData: entry.combinedImages.length > 0 ? entry.combinedImages[0].base64Data : '',
+        mimeType: entry.combinedImages.length > 0 ? entry.combinedImages[0].mimeType : ''
+      };
+    });
+  } catch (err) {
+    console.error('Batch AI summarization fallback used:', err);
+    return batchEntries.map(entry => buildFallbackSummarizedProjectItem(entry.group, entry.combinedImages));
   }
 }
 
