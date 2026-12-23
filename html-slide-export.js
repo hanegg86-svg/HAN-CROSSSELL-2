@@ -1269,6 +1269,18 @@ function buildStandaloneInteractiveHtmlDocument(payload) {
     .tb-btn.save-btn:hover {
       background: #047857;
     }
+    .tb-btn.pptx-btn {
+      background: #ea580c;
+      border-color: #c2410c;
+      color: #ffffff;
+    }
+    .tb-btn.pptx-btn:hover {
+      background: #c2410c;
+    }
+    .tb-btn.pptx-btn:disabled {
+      opacity: 0.65;
+      cursor: wait;
+    }
     .edit-mode-banner {
       display: none;
       background: #fef3c7;
@@ -1285,7 +1297,8 @@ function buildStandaloneInteractiveHtmlDocument(payload) {
       display: flex;
     }
     body.edit-mode-active [data-edit-id],
-    body.edit-mode-active [data-onepage-field] {
+    body.edit-mode-active [data-onepage-field],
+    body.edit-mode-active [data-onepage-exec-summary] {
       outline: 1.5px dashed #f59e0b;
       outline-offset: 2px;
       border-radius: 6px;
@@ -1293,11 +1306,13 @@ function buildStandaloneInteractiveHtmlDocument(payload) {
       transition: background-color 0.15s ease, outline-color 0.15s ease;
     }
     body.edit-mode-active [data-edit-id]:hover,
-    body.edit-mode-active [data-onepage-field]:hover {
+    body.edit-mode-active [data-onepage-field]:hover,
+    body.edit-mode-active [data-onepage-exec-summary]:hover {
       background-color: rgba(254, 243, 199, 0.45);
     }
     body.edit-mode-active [data-edit-id]:focus,
-    body.edit-mode-active [data-onepage-field]:focus {
+    body.edit-mode-active [data-onepage-field]:focus,
+    body.edit-mode-active [data-onepage-exec-summary]:focus {
       outline: 2px solid #4f46e5;
       background-color: rgba(255, 255, 255, 0.96);
       color: #0f172a;
@@ -1325,6 +1340,7 @@ function buildStandaloneInteractiveHtmlDocument(payload) {
       <button type="button" class="tb-btn primary" id="btnNextSlide" onclick="nextSlide()">ถัดไป ▶</button>
       <button type="button" class="tb-btn" id="btnToggleEditMode" onclick="toggleEditMode()" title="เปิด/ปิดโหมดแก้ไขข้อความบนสไลด์">✏️ แก้ไข</button>
       <button type="button" class="tb-btn save-btn" id="btnSaveEditedHtml" onclick="saveEditedHtmlDeck()" style="display:none;" title="บันทึกการแก้ไขเป็นไฟล์ HTML ใหม่">💾 บันทึก HTML ใหม่</button>
+      <button type="button" class="tb-btn pptx-btn" id="btnExportPptxFromHtml" onclick="exportDeckToPptx()" title="บันทึกสไลด์นี้ (รวมข้อความที่แก้ไขแล้ว) เป็นไฟล์ PowerPoint (.pptx)">📊 บันทึก PowerPoint</button>
       <button type="button" class="tb-btn" onclick="openSlideGridModal()" title="ดูสารบัญสไลด์ทั้งหมด">📑 สารบัญ</button>
       <button type="button" class="tb-btn" onclick="toggleDeckFullscreen()" title="ขยายเต็มจอ">⛶ เต็มจอ</button>
       <button type="button" class="tb-btn" onclick="window.print()" title="พิมพ์หรือบันทึกเป็น PDF">🖨️ พิมพ์</button>
@@ -1333,8 +1349,9 @@ function buildStandaloneInteractiveHtmlDocument(payload) {
   <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
   <div class="edit-mode-banner" id="editModeBanner">
     <span>✏️ โหมดแก้ไขข้อความเปิดอยู่ — คลิกแก้ข้อความบนสไลด์ (หัวข้อ, สรุป AI, ตาราง One-Page, รายงานหน้างาน) ได้ทันที</span>
-    <div style="display:flex;gap:8px;align-items:center;">
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
       <button type="button" class="tb-btn save-btn" onclick="saveEditedHtmlDeck()" style="padding:4px 10px;font-size:11.5px;">💾 บันทึกเป็นไฟล์ HTML ใหม่</button>
+      <button type="button" class="tb-btn pptx-btn" onclick="exportDeckToPptx()" style="padding:4px 10px;font-size:11.5px;">📊 บันทึกเป็น PowerPoint (.pptx)</button>
       <button type="button" class="tb-btn" onclick="toggleEditMode()" style="padding:4px 10px;font-size:11.5px;background:#fff;color:#334155;border-color:#cbd5e1;">เสร็จสิ้น</button>
     </div>
   </div>
@@ -1393,7 +1410,7 @@ function buildStandaloneInteractiveHtmlDocument(payload) {
 
       // 1. Cover Slide
       slidesHtml.push(\`
-        <section class="slide-card cover-slide" data-slide-title="หน้าปก: \${esc(deckData.title)}">
+        <section class="slide-card cover-slide" data-slide-kind="cover" data-slide-title="หน้าปก: \${esc(deckData.title)}">
           <div class="cover-main">
             <div class="cover-eyebrow">INTERACTIVE EXECUTIVE PRESENTATION</div>
             <h1 class="cover-title">\${esc(deckData.title)}</h1>
@@ -1424,7 +1441,7 @@ function buildStandaloneInteractiveHtmlDocument(payload) {
         const s = deckData.kpiStats;
         const u = esc(deckData.unitText);
         slidesHtml.push(\`
-          <section class="slide-card" data-slide-title="สรุปตัวชี้วัดหลัก (Executive KPI & Top Projects)">
+          <section class="slide-card" data-slide-kind="kpi" data-slide-title="สรุปตัวชี้วัดหลัก (Executive KPI & Top Projects)">
             <div class="slide-header">
               <div class="header-left">
                 <span class="slide-badge" style="background:#4338ca;">EXECUTIVE KPI</span>
@@ -1497,7 +1514,7 @@ function buildStandaloneInteractiveHtmlDocument(payload) {
       if (deckData.needsAnalyticsSlides && deckData.mapData && Array.isArray(deckData.mapData.points) && deckData.mapData.points.length > 0) {
         const md = deckData.mapData;
         slidesHtml.push(\`
-          <section class="slide-card" data-slide-title="แผนที่ตำแหน่งโครงการ (Project Location Map)" data-map-slide="true">
+          <section class="slide-card" data-slide-kind="map" data-slide-title="แผนที่ตำแหน่งโครงการ (Project Location Map)" data-map-slide="true">
             <div class="slide-header">
               <div class="header-left">
                 <span class="slide-badge" style="background:#0f766e;">PROJECT MAP</span>
@@ -1541,7 +1558,7 @@ function buildStandaloneInteractiveHtmlDocument(payload) {
       if (deckData.needsAnalyticsSlides && Array.isArray(deckData.charts)) {
         deckData.charts.forEach(c => {
           slidesHtml.push(\`
-            <section class="slide-card" data-slide-title="\${esc(c.title)}" data-chart-id="\${esc(c.id)}">
+            <section class="slide-card" data-slide-kind="chart" data-slide-title="\${esc(c.title)}" data-chart-id="\${esc(c.id)}">
               <div class="slide-header">
                 <div class="header-left">
                   <span class="slide-badge" style="background:\${esc(c.badgeColor)};">\${esc(c.badge)}</span>
@@ -1571,7 +1588,7 @@ function buildStandaloneInteractiveHtmlDocument(payload) {
         const m = deckData.matrixData;
         const mu = esc(deckData.matrixUnitText);
         slidesHtml.push(\`
-          <section class="slide-card" data-slide-title="ตารางคาดการณ์ยอดขายล่วงหน้า — เดือน \${esc(m.monthName)}">
+          <section class="slide-card" data-slide-kind="matrix" data-slide-title="ตารางคาดการณ์ยอดขายล่วงหน้า — เดือน \${esc(m.monthName)}">
             <div class="slide-header">
               <div class="header-left">
                 <span class="slide-badge" style="background:#4338ca;">FORECAST MATRIX</span>
@@ -1617,7 +1634,7 @@ function buildStandaloneInteractiveHtmlDocument(payload) {
         \`).join('');
 
         slidesHtml.push(\`
-          <section class="slide-card" data-slide-title="สรุปภาพรวมการเข้าเยี่ยมหน้างาน (Site Visit One-Page)">
+          <section class="slide-card" data-slide-kind="onepage" data-slide-title="สรุปภาพรวมการเข้าเยี่ยมหน้างาน (Site Visit One-Page)">
             <div class="slide-header">
               <div class="header-left">
                 <span class="slide-badge" style="background:#0284c7;">EXECUTIVE ONE-PAGE</span>
@@ -1649,7 +1666,7 @@ function buildStandaloneInteractiveHtmlDocument(payload) {
               \${op.executiveSummary ? \`
                 <div style="background:linear-gradient(90deg,#eef2ff,#f0f9ff);border:1px solid #c7d2fe;border-left:4px solid #4f46e5;border-radius:10px;padding:8px 12px;margin-bottom:10px;font-size:12px;line-height:1.5;color:#1e293b;">
                   <strong style="color:#4338ca;">✨ AI Executive Summary:</strong>
-                  <span data-onepage-exec-summary="1" oninput="if(deckData.onePageSummary){deckData.onePageSummary.executiveSummary=this.innerText;}">\${esc(op.executiveSummary)}</span>
+                  <span data-onepage-exec-summary="1" oninput="if(deckData.onePageSummary){deckData.onePageSummary.executiveSummary=this.innerText;markDeckHasEdits();}">\${esc(op.executiveSummary)}</span>
                 </div>
               \` : ''}
 
@@ -1722,7 +1739,7 @@ function buildStandaloneInteractiveHtmlDocument(payload) {
           \` : '';
 
           slidesHtml.push(\`
-            <section class="slide-card" data-slide-title="Site Report: \${esc(v.projectName)}">
+            <section class="slide-card" data-slide-kind="sitevisit" data-visit-idx="\${idx}" data-slide-title="Site Report: \${esc(v.projectName)}">
               <div class="slide-header">
                 <div class="header-left">
                   <span class="slide-badge" style="background:#0284c7;">SITE REPORT #\${idx + 1}</span>
@@ -2431,8 +2448,7 @@ function buildStandaloneInteractiveHtmlDocument(payload) {
       applyEditModeState(!isEditMode);
     }
 
-    function saveEditedHtmlDeck() {
-      // เก็บค่าล่าสุดจากทุกช่องที่แก้ไขได้ลงใน deckData
+    function syncAllInlineEditsToDeckData() {
       if (!deckData.customTextEdits || typeof deckData.customTextEdits !== 'object') {
         deckData.customTextEdits = {};
       }
@@ -2443,6 +2459,14 @@ function buildStandaloneInteractiveHtmlDocument(payload) {
       document.querySelectorAll('[data-onepage-field]').forEach(el => {
         onOnePageCellInput(el);
       });
+      const execSumEl = document.querySelector('[data-onepage-exec-summary]');
+      if (execSumEl && deckData.onePageSummary) {
+        deckData.onePageSummary.executiveSummary = execSumEl.innerText;
+      }
+    }
+
+    function saveEditedHtmlDeck() {
+      syncAllInlineEditsToDeckData();
 
       const wasEdit = isEditMode;
       if (wasEdit) applyEditModeState(false);
@@ -2481,6 +2505,748 @@ function buildStandaloneInteractiveHtmlDocument(payload) {
       } catch (err) {
         alert('ไม่สามารถบันทึกไฟล์ HTML ได้: ' + err.message);
       } finally {
+        if (wasEdit) applyEditModeState(true);
+      }
+    }
+
+    // ==========================================
+    // Export Current (Edited) HTML Deck to PowerPoint (.pptx)
+    // ==========================================
+    function ensurePptxGenJsLoaded() {
+      return new Promise((resolve, reject) => {
+        if (typeof window.PptxGenJS !== 'undefined') {
+          resolve(window.PptxGenJS);
+          return;
+        }
+        const existing = document.querySelector('script[data-pptxgen-loader="1"]');
+        if (existing) {
+          existing.addEventListener('load', () => resolve(window.PptxGenJS));
+          existing.addEventListener('error', () => reject(new Error('ไม่สามารถโหลดไลบรารี PptxGenJS จากอินเทอร์เน็ตได้')));
+          return;
+        }
+        const s = document.createElement('script');
+        s.src = 'https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js';
+        s.setAttribute('data-pptxgen-loader', '1');
+        s.onload = () => {
+          if (typeof window.PptxGenJS !== 'undefined') resolve(window.PptxGenJS);
+          else reject(new Error('โหลด PptxGenJS ไม่สำเร็จ'));
+        };
+        s.onerror = () => reject(new Error('ไม่สามารถโหลดไลบรารี PptxGenJS ได้ กรุณาตรวจสอบการเชื่อมต่ออินเทอร์เน็ต'));
+        document.head.appendChild(s);
+      });
+    }
+
+    function pptxNormalizeHex(hex, fallback) {
+      const clean = String(hex || '').replace('#', '').trim();
+      if (/^[0-9a-fA-F]{6}$/.test(clean)) return clean.toUpperCase();
+      return fallback || '4338CA';
+    }
+
+    function pptxGetDomText(parentEl, selector, fallback) {
+      if (!parentEl) return String(fallback || '').trim();
+      const el = parentEl.querySelector(selector);
+      if (!el) return String(fallback || '').trim();
+      const txt = String(el.innerText || el.textContent || '').trim();
+      return txt || String(fallback || '').trim();
+    }
+
+    function pptxAutoFitPt(text, boxWIn, boxHIn, maxPt, minPt) {
+      const str = String(text || '').trim();
+      if (!str) return maxPt;
+      const lines = str.split(/\\r?\\n/);
+      for (let pt = maxPt; pt >= minPt; pt -= 0.5) {
+        const charsPerLine = Math.max(10, Math.floor((boxWIn * 72) / (pt * 0.56)));
+        let totalLines = 0;
+        for (let i = 0; i < lines.length; i++) {
+          totalLines += Math.max(1, Math.ceil((lines[i].length || 1) / charsPerLine));
+        }
+        const neededHIn = (totalLines * pt * 1.38) / 72;
+        if (neededHIn <= boxHIn) return pt;
+      }
+      return minPt;
+    }
+
+    function renderChartCfgToPngForPptx(cfg) {
+      if (typeof Chart === 'undefined' || !cfg) return null;
+      const canvas = document.createElement('canvas');
+      canvas.width = 1400;
+      canvas.height = 660;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return null;
+
+      const whiteBgPlugin = {
+        id: 'pptxWhiteBgPlugin',
+        beforeDraw(chart) {
+          const c = chart.ctx;
+          c.save();
+          c.fillStyle = '#ffffff';
+          c.fillRect(0, 0, chart.width, chart.height);
+          c.restore();
+        }
+      };
+
+      let tempChart = null;
+      try {
+        if (cfg.chartType === 'bubble_portfolio') {
+          tempChart = new Chart(ctx, {
+            type: 'bubble',
+            data: { datasets: cfg.datasets },
+            plugins: [whiteBgPlugin],
+            options: {
+              responsive: false,
+              animation: false,
+              layout: { padding: { top: 18, right: 24, left: 10, bottom: 10 } },
+              plugins: {
+                legend: { position: 'top', labels: { font: { family: 'Tahoma', size: 15 }, boxWidth: 16 } }
+              },
+              scales: {
+                x: {
+                  min: 0,
+                  suggestedMax: Math.max(4, (cfg.maxProdCount || 0) + 1),
+                  title: { display: true, text: 'จำนวนกลุ่มสินค้าที่ซื้อจริง (กลุ่มสินค้า)', font: { family: 'Tahoma', size: 15, weight: 'bold' } },
+                  ticks: { stepSize: 1, precision: 0, font: { family: 'Tahoma', size: 13 }, callback: v => v + ' กลุ่ม' },
+                  grid: { color: '#e2e8f0' }
+                },
+                y: {
+                  min: 0,
+                  suggestedMax: 105,
+                  title: { display: true, text: 'อัตราความสำเร็จ (% Realized)', font: { family: 'Tahoma', size: 15, weight: 'bold' } },
+                  ticks: { font: { family: 'Tahoma', size: 13 }, callback: v => v + '%' },
+                  grid: { color: '#e2e8f0' }
+                }
+              }
+            }
+          });
+        } else {
+          const isHorizontal = cfg.chartType === 'bar_horizontal';
+          const isGroupedStacked = cfg.chartType === 'bar_grouped_stacked';
+          const isStacked = cfg.chartType === 'bar_stacked' || isGroupedStacked;
+          const isCombo = cfg.chartType === 'combo_monthly';
+
+          let scalesOpt;
+          if (isCombo) {
+            scalesOpt = {
+              x: { grid: { display: false }, ticks: { font: { family: 'Tahoma', size: 13 } } },
+              y: { type: 'linear', position: 'left', ticks: { font: { family: 'Tahoma', size: 13 }, callback: v => Number(v).toLocaleString() } },
+              y1: { type: 'linear', position: 'right', min: 0, suggestedMax: 100, grid: { drawOnChartArea: false }, ticks: { font: { family: 'Tahoma', size: 13 }, color: '#d97706', callback: v => v + '%' } }
+            };
+          } else if (isHorizontal) {
+            scalesOpt = {
+              x: { stacked: isStacked, ticks: { font: { family: 'Tahoma', size: 13 }, callback: v => Number(v).toLocaleString() } },
+              y: { stacked: isStacked, ticks: { font: { family: 'Tahoma', size: 13 } } }
+            };
+          } else {
+            scalesOpt = {
+              x: { stacked: isStacked, ticks: { font: { family: 'Tahoma', size: 13 } } },
+              y: { stacked: isStacked, ticks: { font: { family: 'Tahoma', size: 13 }, callback: v => Number(v).toLocaleString() } }
+            };
+          }
+
+          const groupedMonthLabelPlugin = {
+            id: 'pptxGroupedMonthLabel',
+            afterDatasetsDraw(chart) {
+              if (!isGroupedStacked) return;
+              const c = chart.ctx;
+              const topByBar = new Map();
+              chart.data.datasets.forEach((ds, dsIdx) => {
+                const meta = chart.getDatasetMeta(dsIdx);
+                if (!meta || meta.hidden) return;
+                meta.data.forEach((barEl, dataIdx) => {
+                  const val = Number(ds.data[dataIdx] || 0);
+                  if (val <= 0) return;
+                  const key = dataIdx + '||' + ds.stack;
+                  const prev = topByBar.get(key);
+                  if (!prev || barEl.y < prev.y) {
+                    topByBar.set(key, { x: barEl.x, y: barEl.y, label: ds.monthLabel || ds.stack });
+                  }
+                });
+              });
+              c.save();
+              c.font = 'bold 12px Tahoma, sans-serif';
+              c.fillStyle = '#475569';
+              c.textAlign = 'center';
+              c.textBaseline = 'bottom';
+              topByBar.forEach(info => c.fillText(info.label, info.x, info.y - 4));
+              c.restore();
+            }
+          };
+
+          const pluginsArr = [whiteBgPlugin];
+          if (isGroupedStacked) pluginsArr.push(groupedMonthLabelPlugin);
+
+          tempChart = new Chart(ctx, {
+            type: 'bar',
+            data: { labels: cfg.labels, datasets: cfg.datasets },
+            plugins: pluginsArr,
+            options: {
+              indexAxis: isHorizontal ? 'y' : 'x',
+              responsive: false,
+              animation: false,
+              layout: { padding: { top: isGroupedStacked ? 26 : 12, right: 16, left: 8, bottom: 8 } },
+              plugins: {
+                legend: {
+                  position: 'top',
+                  labels: {
+                    font: { family: 'Tahoma', size: 14 },
+                    boxWidth: 16,
+                    filter: isGroupedStacked
+                      ? (item, data) => data.datasets.findIndex(d => d.label === item.text) === item.datasetIndex
+                      : undefined
+                  }
+                }
+              },
+              scales: scalesOpt
+            }
+          });
+        }
+        return canvas.toDataURL('image/png', 1.0);
+      } catch (err) {
+        console.warn('Offscreen chart render failed:', cfg.id, err);
+        return null;
+      } finally {
+        if (tempChart) {
+          try { tempChart.destroy(); } catch (e) {}
+        }
+      }
+    }
+
+    async function exportDeckToPptx() {
+      syncAllInlineEditsToDeckData();
+      const pptxBtns = Array.from(document.querySelectorAll('.pptx-btn'));
+      const origLabels = pptxBtns.map(b => b.textContent);
+      pptxBtns.forEach(b => {
+        b.disabled = true;
+        b.textContent = '⏳ กำลังสร้าง PPTX...';
+      });
+
+      const wasEdit = isEditMode;
+      if (wasEdit) applyEditModeState(false);
+
+      try {
+        await ensurePptxGenJsLoaded();
+        const T = {
+          navyDark: '0B1120',
+          navy: '0F172A',
+          slate800: '1E293B',
+          slate600: '475569',
+          slate500: '64748B',
+          slate400: '94A3B8',
+          borderLight: 'E2E8F0',
+          borderMed: 'CBD5E1',
+          canvasBg: 'F8FAFC',
+          white: 'FFFFFF',
+          indigo: '4338CA',
+          indigoLight: 'EEF2FF',
+          blue: '2563EB',
+          sky: '0284C7',
+          emerald: '059669',
+          emeraldLight: 'ECFDF5',
+          teal: '0F766E',
+          tealLight: 'F0FDFA',
+          amber: 'D97706',
+          amberLight: 'FFFBEB',
+          rose: 'E11D48',
+          roseLight: 'FFF1F2',
+          cyanAccent: '38BDF8',
+          font: 'Tahoma'
+        };
+
+        const pptx = new window.PptxGenJS();
+        pptx.layout = 'LAYOUT_WIDE';
+        pptx.author = 'Sales & Cross-sell Analytics Dashboard';
+        pptx.company = 'Executive Sales Team';
+        pptx.title = deckData.title || 'Sales Presentation';
+
+        let pageCounter = 0;
+
+        function addExecHeader(slide, badgeText, badgeHex, titleText, subText, rightPill) {
+          slide.background = { color: T.canvasBg };
+          slide.addShape(pptx.ShapeType.rect, { x: 0, y: 0, w: 13.333, h: 0.96, fill: { color: T.white }, line: { color: T.borderLight, pt: 0.75 } });
+          slide.addShape(pptx.ShapeType.rect, { x: 0, y: 0, w: 0.08, h: 0.96, fill: { color: badgeHex } });
+
+          const badgeW = Math.min(2.35, Math.max(1.45, String(badgeText || '').length * 0.095 + 0.35));
+          slide.addShape(pptx.ShapeType.roundRect, { x: 0.3, y: 0.24, w: badgeW, h: 0.34, rectRadius: 0.06, fill: { color: badgeHex }, line: { color: badgeHex, pt: 0 } });
+          slide.addText(String(badgeText || ''), { x: 0.3, y: 0.24, w: badgeW, h: 0.34, fontFace: T.font, fontSize: 9.5, bold: true, color: T.white, align: 'center', valign: 'middle' });
+
+          const titleX = 0.3 + badgeW + 0.16;
+          const titleW = rightPill ? (13.333 - titleX - 2.35) : (13.333 - titleX - 0.35);
+          slide.addText(String(titleText || ''), { x: titleX, y: 0.12, w: titleW, h: 0.42, fontFace: T.font, fontSize: 16, bold: true, color: T.navy, valign: 'middle', shrinkText: true });
+          slide.addText(String(subText || ''), { x: titleX, y: 0.54, w: titleW, h: 0.3, fontFace: T.font, fontSize: 9.5, color: T.slate500, valign: 'middle', shrinkText: true });
+
+          if (rightPill) {
+            slide.addShape(pptx.ShapeType.roundRect, {
+              x: 11.15, y: 0.25, w: 1.88, h: 0.42, rectRadius: 0.08,
+              fill: { color: rightPill.bg }, line: { color: rightPill.border, pt: 1 }
+            });
+            slide.addText(rightPill.text, {
+              x: 11.15, y: 0.25, w: 1.88, h: 0.42,
+              fontFace: T.font, fontSize: 9.5, bold: true, color: rightPill.color, align: 'center', valign: 'middle'
+            });
+          }
+        }
+
+        function addExecFooter(slide, label) {
+          pageCounter += 1;
+          slide.addShape(pptx.ShapeType.line, { x: 0.35, y: 7.12, w: 12.633, h: 0, line: { color: T.borderLight, pt: 0.75 } });
+          slide.addText(String(label || 'Sales & Cross-sell Analytics'), { x: 0.35, y: 7.16, w: 9.5, h: 0.26, fontFace: T.font, fontSize: 8.5, color: T.slate400, valign: 'middle' });
+          slide.addText('Slide ' + pageCounter, { x: 11.2, y: 7.16, w: 1.78, h: 0.26, fontFace: T.font, fontSize: 8.5, bold: true, color: T.slate500, align: 'right', valign: 'middle' });
+        }
+
+        function addSafePhoto(slide, dataUrl, x, y, w, h) {
+          if (!dataUrl || !String(dataUrl).startsWith('data:image/')) return;
+          slide.addShape(pptx.ShapeType.rect, { x: x, y: y, w: w, h: h, fill: { color: '0F172A' }, line: { color: T.borderMed, pt: 0.75 } });
+          slide.addImage({ data: dataUrl, x: x + 0.02, y: y + 0.02, w: w - 0.04, h: h - 0.04, sizing: { type: 'contain', w: w - 0.04, h: h - 0.04 } });
+        }
+
+        // 1. Cover Slide
+        const coverCard = document.querySelector('.slide-card[data-slide-kind="cover"]');
+        const coverTitle = pptxGetDomText(coverCard, '.cover-title', deckData.title);
+        const coverSub = pptxGetDomText(coverCard, '.cover-subtitle', deckData.subtitle);
+        {
+          const s = pptx.addSlide();
+          pageCounter += 1;
+          s.background = { color: T.navyDark };
+          s.addShape(pptx.ShapeType.rect, { x: 0, y: 0, w: 0.16, h: 7.5, fill: { color: T.indigo } });
+          s.addShape(pptx.ShapeType.rect, { x: 8.85, y: 0, w: 4.483, h: 7.5, fill: { color: '111C33' }, line: { color: '1E293B', pt: 0.75 } });
+
+          s.addText('EXECUTIVE SALES PRESENTATION', { x: 0.75, y: 1.45, w: 7.6, h: 0.35, fontFace: T.font, fontSize: 11, bold: true, color: T.cyanAccent, charSpacing: 2 });
+          s.addText(coverTitle, { x: 0.75, y: 1.95, w: 7.7, h: 2.1, fontFace: T.font, fontSize: 28, bold: true, color: T.white, valign: 'top', shrinkText: true });
+          s.addShape(pptx.ShapeType.rect, { x: 0.75, y: 4.18, w: 1.4, h: 0.07, fill: { color: T.cyanAccent } });
+          s.addText(coverSub, { x: 0.75, y: 4.42, w: 7.6, h: 1.35, fontFace: T.font, fontSize: 13.5, color: 'CBD5E1', valign: 'top', shrinkText: true });
+
+          const meta = deckData.meta || {};
+          const metaItems = [
+            { label: 'ขอบเขตโครงการ', val: meta.projLabel || '-', color: T.white },
+            { label: 'หน่วยแสดงผลข้อมูล', val: meta.unitLabel || '-', color: '34D399' },
+            { label: 'วันที่จัดทำรายงาน', val: meta.dateLabel || '-', color: T.white }
+          ];
+          metaItems.forEach((mItem, idx) => {
+            const my = 1.65 + idx * 1.45;
+            s.addText(mItem.label, { x: 9.25, y: my, w: 3.6, h: 0.28, fontFace: T.font, fontSize: 10, bold: true, color: T.slate400 });
+            s.addText(String(mItem.val), { x: 9.25, y: my + 0.3, w: 3.6, h: 0.85, fontFace: T.font, fontSize: 14, bold: true, color: mItem.color, valign: 'top', shrinkText: true });
+          });
+          s.addText('Exported from Interactive HTML Report', { x: 9.25, y: 6.78, w: 3.6, h: 0.3, fontFace: T.font, fontSize: 9, color: T.slate500 });
+        }
+
+        // 2. KPI & Top Projects Slide
+        if (deckData.needsAnalyticsSlides && deckData.kpiStats) {
+          const kpiCard = document.querySelector('.slide-card[data-slide-kind="kpi"]');
+          const st = deckData.kpiStats;
+          const u = deckData.unitText || '';
+          const s = pptx.addSlide();
+          addExecHeader(
+            s, 'EXECUTIVE KPI', T.indigo,
+            pptxGetDomText(kpiCard, '.slide-title', 'สรุปตัวชี้วัดยอดขายและโอกาสทางธุรกิจ (' + (deckData.meta?.projLabel || '') + ')'),
+            pptxGetDomText(kpiCard, '.slide-subtitle', 'ข้อมูล ณ วันที่ ' + (deckData.meta?.dateLabel || ''))
+          );
+
+          const kpis = [
+            { label: 'มูลค่าโอกาสรวม (' + u + ')', val: fmtNum(st.totalRopp), sub: 'Total Opportunity (Ropp)', color: T.blue },
+            { label: 'ยอดขายจริงรวม (' + u + ')', val: fmtNum(st.totalAct), sub: 'Total Actual Sales', color: T.emerald },
+            { label: 'อัตราความสำเร็จ (Realized)', val: String(st.realizeRate || '0') + '%', sub: 'Actual / Opportunity', color: T.indigo },
+            { label: 'โครงการ Cross-sell', val: String(st.crossSellCount || 0) + ' โครงการ', sub: 'ซื้อจริงมากกว่า 1 กลุ่ม', color: T.amber },
+            { label: 'Actual หาย > 2 เดือน', val: String(st.inactiveCount || 0) + ' รายการ', sub: 'อดีต: ' + fmtNum(st.inactiveRev) + ' ' + u, color: T.rose }
+          ];
+          const cardW = 2.42;
+          const gapX = 0.13;
+          kpis.forEach((k, i) => {
+            const cx = 0.35 + i * (cardW + gapX);
+            s.addShape(pptx.ShapeType.roundRect, { x: cx, y: 1.12, w: cardW, h: 1.18, rectRadius: 0.08, fill: { color: T.white }, line: { color: T.borderLight, pt: 0.75 } });
+            s.addShape(pptx.ShapeType.rect, { x: cx, y: 1.12, w: cardW, h: 0.06, fill: { color: k.color } });
+            s.addText(k.label, { x: cx + 0.1, y: 1.22, w: cardW - 0.2, h: 0.28, fontFace: T.font, fontSize: 8.5, bold: true, color: T.slate500, shrinkText: true });
+            s.addText(k.val, { x: cx + 0.1, y: 1.5, w: cardW - 0.2, h: 0.44, fontFace: T.font, fontSize: 16, bold: true, color: k.color, shrinkText: true });
+            s.addText(k.sub, { x: cx + 0.1, y: 1.95, w: cardW - 0.2, h: 0.26, fontFace: T.font, fontSize: 8, color: T.slate400, shrinkText: true });
+          });
+
+          const projs = [...(st.filteredProjects || [])].sort((a, b) => (b.totalRopp || 0) - (a.totalRopp || 0)).slice(0, 10);
+          const rows = [[
+            { text: 'รหัสโครงการ', options: { bold: true, color: T.white, fill: { color: T.navy }, fontSize: 9 } },
+            { text: 'ชื่อโครงการ', options: { bold: true, color: T.white, fill: { color: T.navy }, fontSize: 9 } },
+            { text: 'สินค้าที่เกิด Actual แล้ว', options: { bold: true, color: T.white, fill: { color: T.navy }, fontSize: 9 } },
+            { text: 'ยอดโอกาส (' + u + ')', options: { bold: true, color: T.white, fill: { color: T.navy }, fontSize: 9, align: 'right' } },
+            { text: 'ยอดจริง (' + u + ')', options: { bold: true, color: T.white, fill: { color: T.navy }, fontSize: 9, align: 'right' } },
+            { text: '% Realized', options: { bold: true, color: T.white, fill: { color: T.navy }, fontSize: 9, align: 'center' } }
+          ]];
+          projs.forEach((p, idx) => {
+            const bg = idx % 2 === 1 ? 'F8FAFC' : T.white;
+            const bought = (p.boughtProducts && p.boughtProducts.length > 0) ? p.boughtProducts.join(', ') : '-';
+            const rateStr = p.totalRopp > 0 ? (Number(p.rate || 0).toFixed(1) + '%') : (p.totalAct > 0 ? '100%+' : '0.0%');
+            rows.push([
+              { text: String(p.id || '-'), options: { fill: { color: bg }, color: T.slate500, fontSize: 8.5 } },
+              { text: String(p.name || '-'), options: { fill: { color: bg }, color: T.navy, bold: true, fontSize: 8.5 } },
+              { text: bought, options: { fill: { color: bg }, color: T.slate600, fontSize: 8 } },
+              { text: fmtNum(p.totalRopp), options: { fill: { color: bg }, color: T.blue, align: 'right', fontSize: 8.5 } },
+              { text: fmtNum(p.totalAct), options: { fill: { color: bg }, color: T.emerald, bold: true, align: 'right', fontSize: 8.5 } },
+              { text: rateStr, options: { fill: { color: bg }, color: T.indigo, bold: true, align: 'center', fontSize: 8.5 } }
+            ]);
+          });
+          s.addTable(rows, {
+            x: 0.35, y: 2.48, w: 12.633,
+            colW: [1.35, 3.05, 3.633, 1.65, 1.65, 1.3],
+            fontFace: T.font, border: { pt: 0.5, color: T.borderLight },
+            valign: 'middle', margin: [3, 5, 3, 5]
+          });
+          addExecFooter(s, 'Executive KPI & Top Projects');
+        }
+
+        // 2.5 Project Location Map Slide
+        if (deckData.needsAnalyticsSlides && deckData.mapData && Array.isArray(deckData.mapData.points) && deckData.mapData.points.length > 0) {
+          const mapCard = document.querySelector('.slide-card[data-slide-kind="map"]');
+          const md = deckData.mapData;
+          const s = pptx.addSlide();
+          addExecHeader(
+            s, 'PROJECT MAP', T.teal,
+            pptxGetDomText(mapCard, '.slide-title', 'แผนที่ตำแหน่งและสถานะโครงการ'),
+            pptxGetDomText(mapCard, '.slide-subtitle', 'แผนที่ตำแหน่งโครงการและสถานะยอดขาย')
+          );
+
+          let contentY = 1.12;
+          const mapInsight = pptxGetDomText(mapCard, '.insight-bar', md.insightText ? ('🗺️ KEY INSIGHT: ' + md.insightText) : '');
+          if (mapInsight) {
+            s.addShape(pptx.ShapeType.roundRect, { x: 0.35, y: contentY, w: 12.633, h: 0.44, rectRadius: 0.06, fill: { color: T.white }, line: { color: T.borderLight, pt: 0.75 } });
+            s.addShape(pptx.ShapeType.rect, { x: 0.35, y: contentY, w: 0.08, h: 0.44, fill: { color: T.teal } });
+            s.addText(mapInsight, { x: 0.52, y: contentY + 0.02, w: 12.35, h: 0.4, fontFace: T.font, fontSize: 9.5, color: T.slate800, valign: 'middle', shrinkText: true });
+            contentY += 0.54;
+          }
+
+          const boxH = 7.02 - contentY;
+          const mapImgUrl = (slideMapLayerMode === 'satellite' && md.satelliteImageDataUrl)
+            ? md.satelliteImageDataUrl
+            : (md.streetImageDataUrl || md.satelliteImageDataUrl || '');
+
+          if (mapImgUrl && mapImgUrl.startsWith('data:image/')) {
+            s.addShape(pptx.ShapeType.rect, { x: 0.35, y: contentY, w: 8.55, h: boxH, fill: { color: T.white }, line: { color: T.borderLight, pt: 0.75 } });
+            s.addImage({ data: mapImgUrl, x: 0.38, y: contentY + 0.03, w: 8.49, h: boxH - 0.06, sizing: { type: 'contain', w: 8.49, h: boxH - 0.06 } });
+          }
+
+          // Right summary panel
+          s.addShape(pptx.ShapeType.roundRect, { x: 9.05, y: contentY, w: 3.933, h: boxH, rectRadius: 0.08, fill: { color: T.white }, line: { color: T.borderLight, pt: 0.75 } });
+          s.addText('สรุปสถานะโครงการบนแผนที่', { x: 9.2, y: contentY + 0.12, w: 3.65, h: 0.32, fontFace: T.font, fontSize: 11, bold: true, color: T.navy });
+          const counts = md.counts || {};
+          const legendLines = [
+            '🟢 ผลงานดี / ขยายผล: ' + (counts.star || 0) + ' โครงการ',
+            '🟡 เร่งปิดการขาย: ' + (counts.push || 0) + ' โครงการ',
+            '🔵 ติดตามทั่วไป: ' + (counts.monitor ?? counts.risk ?? 0) + ' โครงการ'
+          ].join('\\n');
+          s.addText(legendLines, { x: 9.2, y: contentY + 0.48, w: 3.65, h: 0.85, fontFace: T.font, fontSize: 9.5, color: T.slate800, lineSpacingMultiple: 1.25 });
+
+          const uMap = md.unitSuffix || deckData.unitText || '';
+          const topPts = md.points.slice(0, 8);
+          const ptRows = [[
+            { text: 'โครงการ', options: { bold: true, color: T.white, fill: { color: T.teal }, fontSize: 8.5 } },
+            { text: 'Ropp / Act (' + uMap + ')', options: { bold: true, color: T.white, fill: { color: T.teal }, fontSize: 8, align: 'right' } }
+          ]];
+          topPts.forEach((pt, idx) => {
+            const bg = idx % 2 === 1 ? 'F8FAFC' : T.white;
+            ptRows.push([
+              { text: String(pt.name || '-').slice(0, 26), options: { fill: { color: bg }, color: T.navy, bold: true, fontSize: 8 } },
+              { text: fmtNum(pt.ropp) + ' / ' + fmtNum(pt.act), options: { fill: { color: bg }, color: T.slate600, fontSize: 8, align: 'right' } }
+            ]);
+          });
+          s.addTable(ptRows, {
+            x: 9.18, y: contentY + 1.42, w: 3.68,
+            colW: [2.13, 1.55], fontFace: T.font,
+            border: { pt: 0.5, color: T.borderLight }, valign: 'middle', margin: [2, 4, 2, 4]
+          });
+          addExecFooter(s, 'Project Location Map');
+        }
+
+        // 3. Chart Slides
+        if (deckData.needsAnalyticsSlides && Array.isArray(deckData.charts)) {
+          for (let ci = 0; ci < deckData.charts.length; ci++) {
+            const c = deckData.charts[ci];
+            const chartCard = document.querySelector('.slide-card[data-chart-id="' + c.id + '"]');
+            const s = pptx.addSlide();
+            const badgeHex = pptxNormalizeHex(c.badgeColor, T.indigo);
+            addExecHeader(
+              s, c.badge || 'ANALYTICS', badgeHex,
+              pptxGetDomText(chartCard, '.slide-title', c.title),
+              pptxGetDomText(chartCard, '.slide-subtitle', c.subtitle)
+            );
+
+            let cy = 1.12;
+            const insightText = pptxGetDomText(chartCard, '.insight-bar', c.insight ? ('💡 KEY INSIGHT: ' + c.insight) : '');
+            if (insightText) {
+              s.addShape(pptx.ShapeType.roundRect, { x: 0.35, y: cy, w: 12.633, h: 0.48, rectRadius: 0.06, fill: { color: T.white }, line: { color: T.borderLight, pt: 0.75 } });
+              s.addShape(pptx.ShapeType.rect, { x: 0.35, y: cy, w: 0.08, h: 0.48, fill: { color: badgeHex } });
+              s.addText(insightText, { x: 0.52, y: cy + 0.02, w: 12.35, h: 0.44, fontFace: T.font, fontSize: 9.5, color: T.slate800, valign: 'middle', shrinkText: true });
+              cy += 0.58;
+            }
+
+            const chartH = 7.02 - cy;
+            s.addShape(pptx.ShapeType.roundRect, { x: 0.35, y: cy, w: 12.633, h: chartH, rectRadius: 0.08, fill: { color: T.white }, line: { color: T.borderLight, pt: 0.75 } });
+
+            const chartPng = renderChartCfgToPngForPptx(c);
+            if (chartPng) {
+              s.addImage({ data: chartPng, x: 0.45, y: cy + 0.08, w: 12.433, h: chartH - 0.16, sizing: { type: 'contain', w: 12.433, h: chartH - 0.16 } });
+            } else {
+              s.addText('ไม่สามารถเรนเดอร์ภาพกราฟได้ (กรุณาตรวจสอบการเชื่อมต่อ Chart.js)', { x: 0.5, y: cy + 1.5, w: 12.3, h: 0.5, fontFace: T.font, fontSize: 12, color: T.slate400, align: 'center' });
+            }
+            addExecFooter(s, (c.badge || 'Chart') + ' — Analytics');
+          }
+        }
+
+        // 4. Forecast Matrix Slides
+        if (deckData.needsAnalyticsSlides && deckData.matrixData && Array.isArray(deckData.matrixData.projects) && deckData.matrixData.projects.length > 0) {
+          const matCard = document.querySelector('.slide-card[data-slide-kind="matrix"]');
+          const m = deckData.matrixData;
+          const mu = deckData.matrixUnitText || '';
+          const baseTitle = pptxGetDomText(matCard, '.slide-title', 'ตารางคาดการณ์ยอดขายล่วงหน้า — เดือน ' + m.monthName + ' (' + mu + ')');
+          const baseSub = pptxGetDomText(matCard, '.slide-subtitle', 'โครงการ × กลุ่มสินค้า (' + m.projects.length + ' โครงการ)');
+
+          const maxProdCols = 8;
+          const topProds = m.products.slice(0, maxProdCols);
+          const extraProds = m.products.slice(maxProdCols);
+          const hasExtra = extraProds.length > 0;
+          const rowsPerSlide = 12;
+          const totalChunks = Math.ceil(m.projects.length / rowsPerSlide);
+
+          for (let ch = 0; ch < totalChunks; ch++) {
+            const s = pptx.addSlide();
+            const chunkTitle = totalChunks > 1 ? (baseTitle + ' (' + (ch + 1) + '/' + totalChunks + ')') : baseTitle;
+            addExecHeader(s, 'FORECAST MATRIX', T.indigo, chunkTitle, baseSub);
+
+            const sliceProjs = m.projects.slice(ch * rowsPerSlide, (ch + 1) * rowsPerSlide);
+            const hdrRow = [
+              { text: 'โครงการ', options: { bold: true, color: T.white, fill: { color: T.navy }, fontSize: 8.5 } },
+              { text: 'รวม (' + mu + ')', options: { bold: true, color: T.white, fill: { color: '312E81' }, fontSize: 8.5, align: 'right' } }
+            ];
+            topProds.forEach(pr => hdrRow.push({ text: String(pr).slice(0, 14), options: { bold: true, color: T.white, fill: { color: T.navy }, fontSize: 8, align: 'right' } }));
+            if (hasExtra) hdrRow.push({ text: 'อื่นๆ (' + extraProds.length + ')', options: { bold: true, color: T.white, fill: { color: T.navy }, fontSize: 8, align: 'right' } });
+
+            const tblRows = [hdrRow];
+            sliceProjs.forEach((p, rIdx) => {
+              const bg = rIdx % 2 === 1 ? 'F8FAFC' : T.white;
+              const row = [
+                { text: String(p.name || '-').slice(0, 30), options: { fill: { color: bg }, color: T.navy, bold: true, fontSize: 8 } },
+                { text: fmtNum(p.total), options: { fill: { color: T.indigoLight }, color: T.indigo, bold: true, fontSize: 8, align: 'right' } }
+              ];
+              topProds.forEach(pr => {
+                const v = (m.matrix[p.key] && m.matrix[p.key][pr]) || 0;
+                row.push({ text: v > 0 ? fmtNum(v) : '-', options: { fill: { color: bg }, color: v > 0 ? T.slate800 : T.slate400, fontSize: 8, align: 'right' } });
+              });
+              if (hasExtra) {
+                let sumExtra = 0;
+                extraProds.forEach(pr => { sumExtra += Number((m.matrix[p.key] && m.matrix[p.key][pr]) || 0); });
+                row.push({ text: sumExtra > 0 ? fmtNum(sumExtra) : '-', options: { fill: { color: bg }, color: sumExtra > 0 ? T.slate800 : T.slate400, fontSize: 8, align: 'right' } });
+              }
+              tblRows.push(row);
+            });
+
+            if (ch === totalChunks - 1) {
+              const sumRow = [
+                { text: 'รวมทั้งสิ้น', options: { bold: true, fill: { color: T.borderLight }, color: T.navy, fontSize: 8.5 } },
+                { text: fmtNum(m.grandTotal), options: { bold: true, fill: { color: T.borderLight }, color: T.indigo, fontSize: 8.5, align: 'right' } }
+              ];
+              topProds.forEach(pr => sumRow.push({ text: fmtNum(m.productTotals[pr] || 0), options: { bold: true, fill: { color: T.borderLight }, color: T.navy, fontSize: 8, align: 'right' } }));
+              if (hasExtra) {
+                let extraGrand = 0;
+                extraProds.forEach(pr => { extraGrand += Number(m.productTotals[pr] || 0); });
+                sumRow.push({ text: fmtNum(extraGrand), options: { bold: true, fill: { color: T.borderLight }, color: T.navy, fontSize: 8, align: 'right' } });
+              }
+              tblRows.push(sumRow);
+            }
+
+            const numDynCols = topProds.length + (hasExtra ? 1 : 0);
+            const dynColW = numDynCols > 0 ? (12.633 - 2.65 - 1.25) / numDynCols : 1.0;
+            const colWidths = [2.65, 1.25];
+            for (let k = 0; k < numDynCols; k++) colWidths.push(dynColW);
+
+            s.addTable(tblRows, {
+              x: 0.35, y: 1.15, w: 12.633,
+              colW: colWidths, fontFace: T.font,
+              border: { pt: 0.5, color: T.borderLight }, valign: 'middle', margin: [3, 4, 3, 4]
+            });
+            addExecFooter(s, 'Forecast Matrix — ' + m.monthName);
+          }
+        }
+
+        // 5. Site Visit Executive One-Page Summary Slide
+        if (deckData.needsSiteSlides && deckData.onePageSummary) {
+          const opCard = document.querySelector('.slide-card[data-slide-kind="onepage"]');
+          const op = deckData.onePageSummary;
+          const s = pptx.addSlide();
+          addExecHeader(
+            s, 'EXECUTIVE ONE-PAGE', T.sky,
+            pptxGetDomText(opCard, '.slide-title', 'สรุปภาพรวมการเข้าเยี่ยมหน้างาน (Site Visit Summary)'),
+            pptxGetDomText(opCard, '.slide-subtitle', 'ขอบเขต: ' + (deckData.meta?.projLabel || ''))
+          );
+
+          // 3 KPI cards
+          const opKpis = [
+            { label: 'โครงการที่เข้าดูแล (On-board)', val: String(op.totalProjects || 0) + ' โครงการ', color: T.sky },
+            { label: 'กลุ่มสินค้า SCG ที่มียอดขายจริง', val: String(op.soldScgProductCount || 0) + ' กลุ่มสินค้า', color: T.emerald },
+            { label: 'จำนวนการเข้า Site ให้บริการ', val: String(op.totalVisits || 0) + ' ครั้ง', color: T.indigo }
+          ];
+          opKpis.forEach((k, i) => {
+            const cx = 0.35 + i * (4.11 + 0.15);
+            s.addShape(pptx.ShapeType.roundRect, { x: cx, y: 1.08, w: 4.11, h: 0.82, rectRadius: 0.07, fill: { color: T.white }, line: { color: T.borderLight, pt: 0.75 } });
+            s.addShape(pptx.ShapeType.rect, { x: cx, y: 1.08, w: 0.08, h: 0.82, fill: { color: k.color } });
+            s.addText(k.label, { x: cx + 0.18, y: 1.14, w: 3.85, h: 0.25, fontFace: T.font, fontSize: 8.5, bold: true, color: T.slate500 });
+            s.addText(k.val, { x: cx + 0.18, y: 1.4, w: 3.85, h: 0.42, fontFace: T.font, fontSize: 16, bold: true, color: k.color });
+          });
+
+          let bodyY = 2.02;
+          const execSummaryText = String(op.executiveSummary || '').trim();
+          if (execSummaryText) {
+            const sumH = 0.72;
+            const sumPt = pptxAutoFitPt(execSummaryText, 12.2, sumH - 0.1, 9.5, 7.5);
+            s.addShape(pptx.ShapeType.roundRect, { x: 0.35, y: bodyY, w: 12.633, h: sumH, rectRadius: 0.07, fill: { color: T.indigoLight }, line: { color: 'C7D2FE', pt: 0.75 } });
+            s.addShape(pptx.ShapeType.rect, { x: 0.35, y: bodyY, w: 0.08, h: sumH, fill: { color: T.indigo } });
+            s.addText([
+              { text: '✨ AI Executive Summary: ', options: { bold: true, color: T.indigo } },
+              { text: execSummaryText, options: { color: T.slate800 } }
+            ], { x: 0.5, y: bodyY + 0.05, w: 12.38, h: sumH - 0.1, fontFace: T.font, fontSize: sumPt, valign: 'middle', shrinkText: true });
+            bodyY += sumH + 0.1;
+          }
+
+          const hasGallery = Array.isArray(op.galleryPhotos) && op.galleryPhotos.length > 0;
+          const tblW = hasGallery ? 8.95 : 12.633;
+          const summaries = (op.projectSummaries || []).slice(0, 12);
+          const rowFontPt = summaries.length > 8 ? 7.5 : (summaries.length > 5 ? 8 : 8.5);
+          const opRows = [[
+            { text: 'โครงการ', options: { bold: true, color: T.white, fill: { color: T.navy }, fontSize: 8.5 } },
+            { text: 'สินค้าที่เกี่ยวข้อง', options: { bold: true, color: T.white, fill: { color: T.navy }, fontSize: 8.5 } },
+            { text: 'สรุปสาระสำคัญของแต่ละสินค้า', options: { bold: true, color: T.white, fill: { color: T.navy }, fontSize: 8.5 } }
+          ]];
+          summaries.forEach((p, idx) => {
+            const bg = idx % 2 === 1 ? 'F8FAFC' : T.white;
+            const pLabel = String(p.projectName || '-') + (p.projectId && p.projectId !== '-' ? ('\\n(' + p.projectId + ')') : '');
+            opRows.push([
+              { text: pLabel, options: { fill: { color: bg }, color: T.navy, bold: true, fontSize: rowFontPt } },
+              { text: String(p.productsText || '-'), options: { fill: { color: T.tealLight }, color: T.teal, bold: true, fontSize: rowFontPt } },
+              { text: String(p.productSummaryText || '-'), options: { fill: { color: bg }, color: T.slate800, fontSize: rowFontPt } }
+            ]);
+          });
+          s.addTable(opRows, {
+            x: 0.35, y: bodyY, w: tblW,
+            colW: [tblW * 0.24, tblW * 0.24, tblW * 0.52],
+            fontFace: T.font, border: { pt: 0.5, color: T.borderLight }, valign: 'top', margin: [3, 4, 3, 4]
+          });
+
+          if (hasGallery) {
+            const gx = 9.45;
+            const gw = 3.533;
+            const availH = 7.02 - bodyY;
+            const photos = op.galleryPhotos.slice(0, 3);
+            const phH = (availH - (photos.length - 1) * 0.1) / photos.length;
+            photos.forEach((ph, idx) => {
+              const py = bodyY + idx * (phH + 0.1);
+              addSafePhoto(s, ph.dataUrl, gx, py, gw, phH);
+              s.addShape(pptx.ShapeType.rect, { x: gx, y: py + phH - 0.28, w: gw, h: 0.28, fill: { color: T.navy, transparency: 18 } });
+              s.addText((idx + 1) + '. ' + String(ph.projectName || 'หน้างาน').slice(0, 28) + (ph.isCover ? ' ⭐' : ''), {
+                x: gx + 0.08, y: py + phH - 0.28, w: gw - 0.16, h: 0.28,
+                fontFace: T.font, fontSize: 8, bold: true, color: T.white, valign: 'middle', shrinkText: true
+              });
+            });
+          }
+          addExecFooter(s, 'Executive Site Visit One-Page Summary');
+        }
+
+        // 6. Individual Site Visit Slides
+        if (deckData.needsSiteSlides && Array.isArray(deckData.visits)) {
+          deckData.visits.forEach((v, idx) => {
+            const visitCard = document.querySelector('.slide-card[data-slide-kind="sitevisit"][data-visit-idx="' + idx + '"]');
+            const s = pptx.addSlide();
+            const riskNorm = String(v.riskLevel || 'Low').includes('High') ? 'High' : String(v.riskLevel || 'Low').includes('Med') ? 'Medium' : 'Low';
+            const riskPill = riskNorm === 'High'
+              ? { text: 'วิกฤต (High Risk)', bg: T.roseLight, border: 'FECDD3', color: T.rose }
+              : riskNorm === 'Medium'
+                ? { text: 'เฝ้าระวัง (Medium Risk)', bg: T.amberLight, border: 'FDE68A', color: T.amber }
+                : { text: 'ปกติ (Low Risk)', bg: T.emeraldLight, border: 'A7F3D0', color: T.emerald };
+
+            const fallbackTitle = String(v.projectName || 'ไม่ระบุชื่อโครงการ') + (v.projectId && v.projectId !== '-' ? (' (' + v.projectId + ')') : '');
+            const fallbackSub = 'ผู้รับเหมา: ' + (v.contractor || '-') + ' • วันที่เข้าตรวจ: ' + (v.visitDate || '-');
+            addExecHeader(
+              s, 'SITE REPORT #' + (idx + 1), T.sky,
+              pptxGetDomText(visitCard, '.slide-title', fallbackTitle),
+              pptxGetDomText(visitCard, '.slide-subtitle', fallbackSub),
+              riskPill
+            );
+
+            let topY = 1.08;
+            const miniKpiText = pptxGetDomText(visitCard, '.insight-bar', '');
+            if (miniKpiText) {
+              s.addShape(pptx.ShapeType.roundRect, { x: 0.35, y: topY, w: 12.633, h: 0.42, rectRadius: 0.06, fill: { color: T.indigoLight }, line: { color: 'C7D2FE', pt: 0.75 } });
+              s.addShape(pptx.ShapeType.rect, { x: 0.35, y: topY, w: 0.08, h: 0.42, fill: { color: T.indigo } });
+              s.addText(miniKpiText, { x: 0.5, y: topY + 0.02, w: 12.38, h: 0.38, fontFace: T.font, fontSize: 9, bold: true, color: T.indigo, valign: 'middle', shrinkText: true });
+              topY += 0.5;
+            }
+
+            const secEls = visitCard ? Array.from(visitCard.querySelectorAll('.sec-card')) : [];
+            const secDefaults = [
+              { title: '1. ความคืบหน้า & การใช้งานสินค้า', text: v.siteProgress || '-', accent: T.slate800 },
+              { title: '2. แผนเรียกสินค้า (Material Forecast)', text: v.materialForecast || '-', accent: T.indigo },
+              { title: '3. ปัญหา / ความเสี่ยงหน้างาน', text: v.issuesAndRisks || '-', accent: T.rose },
+              { title: '4. สิ่งที่ต้องติดตามต่อ', text: v.nextWeekActions || '-', accent: T.emerald }
+            ];
+            const sections = secDefaults.map((def, si) => ({
+              title: secEls[si] ? pptxGetDomText(secEls[si], '.sec-title', def.title) : def.title,
+              text: secEls[si] ? pptxGetDomText(secEls[si], '.sec-text', def.text) : def.text,
+              accent: def.accent
+            }));
+
+            const photos = Array.isArray(v.images) ? v.images.slice(0, 6) : [];
+            const hasPhotos = photos.length > 0;
+            const leftW = hasPhotos ? 7.65 : 12.633;
+            const availH = 7.02 - topY;
+            const secGap = 0.1;
+            const secH = (availH - secGap * 3) / 4;
+
+            sections.forEach((sec, si) => {
+              const sy = topY + si * (secH + secGap);
+              s.addShape(pptx.ShapeType.roundRect, { x: 0.35, y: sy, w: leftW, h: secH, rectRadius: 0.07, fill: { color: T.white }, line: { color: T.borderLight, pt: 0.75 } });
+              s.addShape(pptx.ShapeType.rect, { x: 0.35, y: sy, w: 0.08, h: secH, fill: { color: sec.accent } });
+              s.addText(sec.title, { x: 0.52, y: sy + 0.05, w: leftW - 0.25, h: 0.24, fontFace: T.font, fontSize: 9.5, bold: true, color: sec.accent });
+              const bodyPt = pptxAutoFitPt(sec.text, leftW - 0.28, secH - 0.32, 9.5, 7.5);
+              s.addText(sec.text, { x: 0.52, y: sy + 0.29, w: leftW - 0.28, h: secH - 0.34, fontFace: T.font, fontSize: bodyPt, color: T.slate800, valign: 'top', shrinkText: true });
+            });
+
+            if (hasPhotos) {
+              const px = 8.15;
+              const pw = 4.833;
+              s.addShape(pptx.ShapeType.roundRect, { x: px, y: topY, w: pw, h: availH, rectRadius: 0.07, fill: { color: T.white }, line: { color: T.borderLight, pt: 0.75 } });
+              s.addText('📸 รูปถ่ายประกอบหน้างาน (' + photos.length + ' รูป)', { x: px + 0.12, y: topY + 0.08, w: pw - 0.24, h: 0.28, fontFace: T.font, fontSize: 9.5, bold: true, color: T.navy });
+
+              const gridX = px + 0.12;
+              const gridY = topY + 0.4;
+              const gridW = pw - 0.24;
+              const gridH = availH - 0.52;
+
+              if (photos.length === 1) {
+                addSafePhoto(s, photos[0].dataUrl, gridX, gridY, gridW, gridH);
+              } else if (photos.length === 2) {
+                const itemH = (gridH - 0.1) / 2;
+                addSafePhoto(s, photos[0].dataUrl, gridX, gridY, gridW, itemH);
+                addSafePhoto(s, photos[1].dataUrl, gridX, gridY + itemH + 0.1, gridW, itemH);
+              } else {
+                const cols = 2;
+                const rowsCnt = Math.ceil(photos.length / cols);
+                const cellW = (gridW - 0.1) / cols;
+                const cellH = (gridH - (rowsCnt - 1) * 0.1) / rowsCnt;
+                photos.forEach((img, pIdx) => {
+                  const r = Math.floor(pIdx / cols);
+                  const c = pIdx % cols;
+                  addSafePhoto(s, img.dataUrl, gridX + c * (cellW + 0.1), gridY + r * (cellH + 0.1), cellW, cellH);
+                });
+              }
+            }
+
+            addExecFooter(s, 'Site Report — ' + String(v.projectName || ''));
+          });
+        }
+
+        const dateStamp = new Date().toISOString().slice(0, 10);
+        const fileName = 'Presentation_FromHTML_' + dateStamp + '.pptx';
+        await pptx.writeFile({ fileName: fileName });
+      } catch (err) {
+        console.error('HTML-to-PPTX Export Error:', err);
+        alert('ไม่สามารถสร้างไฟล์ PowerPoint ได้: ' + (err?.message || err));
+      } finally {
+        pptxBtns.forEach((b, i) => {
+          b.disabled = false;
+          b.textContent = origLabels[i] || '📊 บันทึก PowerPoint';
+        });
         if (wasEdit) applyEditModeState(true);
       }
     }
