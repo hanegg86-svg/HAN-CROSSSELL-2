@@ -94,6 +94,177 @@ function doesVisitMatchMasterProject(item) {
 }
 
 // ==========================================
+// ระบบจับคู่ชื่อ/รหัสโครงการที่ AI อ่านได้ เข้ากับโครงการที่มีอยู่ในระบบอัตโนมัติ
+// ==========================================
+function normalizeProjectMatchText(str) {
+  return String(str || '')
+    .toLowerCase()
+    .replace(/โครงการ|project|บริษัท|บจก\.?|จก\.?|จำกัด|co\.?,?\s*ltd\.?|public\s*company/gi, ' ')
+    .replace(/[()\[\]{}"'`~_.,:;!?\\/|+*-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function getCharacterBigramDice(a, b) {
+  const s1 = String(a || '').replace(/\s+/g, '');
+  const s2 = String(b || '').replace(/\s+/g, '');
+  if (!s1 || !s2) return 0;
+  if (s1 === s2) return 1;
+  if (s1.length < 2 || s2.length < 2) return 0;
+
+  const bigrams1 = new Map();
+  for (let i = 0; i < s1.length - 1; i++) {
+    const bg = s1.slice(i, i + 2);
+    bigrams1.set(bg, (bigrams1.get(bg) || 0) + 1);
+  }
+  let intersection = 0;
+  for (let i = 0; i < s2.length - 1; i++) {
+    const bg = s2.slice(i, i + 2);
+    const count = bigrams1.get(bg) || 0;
+    if (count > 0) {
+      intersection++;
+      bigrams1.set(bg, count - 1);
+    }
+  }
+  return (2 * intersection) / ((s1.length - 1) + (s2.length - 1));
+}
+
+function getExistingProjectCandidates() {
+  const map = new Map();
+  const addCandidate = (p) => {
+    if (!p) return;
+    const id = String(p.id || '').trim();
+    const name = String(p.name || '').trim();
+    if (!id && !name) return;
+    const key = String(p.key || id || name).trim();
+    if (!map.has(key)) {
+      map.set(key, { key, id, name });
+    }
+  };
+  if (Array.isArray(allProjectListGlobal)) allProjectListGlobal.forEach(addCandidate);
+  if (Array.isArray(projectList)) projectList.forEach(addCandidate);
+  if (projectsMapGlobal && typeof projectsMapGlobal === 'object') {
+    Object.values(projectsMapGlobal).forEach(addCandidate);
+  }
+  return Array.from(map.values());
+}
+
+/**
+ * จับคู่ rawProjectId / rawProjectName ที่ AI อ่านได้เข้ากับโครงการที่มีอยู่ในระบบ
+ * คืนค่า { project: { key, id, name }, score, matchType } หรือ null หากไม่พบที่ตรงพอ
+ */
+function matchExistingProjectFromAiResult(rawProjectId, rawProjectName) {
+  const candidates = getExistingProjectCandidates();
+  if (candidates.length === 0) return null;
+
+  const cleanId = String(rawProjectId || '').trim();
+  const validId = (cleanId && cleanId !== '-' && cleanId.toLowerCase() !== 'unknown') ? cleanId : '';
+  const cleanName = String(rawProjectName || '').trim();
+  const validName = (cleanName && cleanName !== '-' && cleanName !== 'ไม่ระบุชื่อโครงการ') ? cleanName : '';
+
+  // 0. ตรวจผ่านกฎรวมโครงการก่อน (กรณี AI อ่านชื่อโครงการย่อยที่ถูกรวมไปแล้ว)
+  if (typeof getMergedTargetProjectInfo === 'function') {
+    const merged = getMergedTargetProjectInfo(validId, validName);
+    if (merged && (merged.id || merged.name)) {
+      return {
+        project: { key: merged.key || merged.id || merged.name, id: merged.id || '', name: merged.name || '' },
+        score: 0.99,
+        matchType: 'merge_rule'
+      };
+    }
+  }
+
+  // 1. ตรวจรหัสโครงการตรงกัน (Exact ID หรือพบรหัสโครงการฝังอยู่ในชื่อที่ AI อ่านได้)
+  const combinedRawUpper = `${validId} ${validName}`.toUpperCase();
+  if (validId || combinedRawUpper) {
+    for (const p of candidates) {
+      const pId = String(p.id || '').trim();
+      if (!pId || pId === '-' || pId.toLowerCase() === 'unknown') continue;
+      if (validId && pId.toLowerCase() === validId.toLowerCase()) {
+        return { project: p, score: 1.0, matchType: 'exact_id' };
+      }
+      if (pId.length >= 6 && combinedRawUpper.includes(pId.toUpperCase())) {
+        return { project: p, score: 0.97, matchType: 'embedded_id' };
+      }
+    }
+  }
+
+  if (!validName) return null;
+
+  const normInput = normalizeProjectMatchText(validName);
+  const compactInput = normInput.replace(/\s+/g, '');
+  const inputTokens = normInput.split(' ').filter(t => t.length >= 2);
+
+  let best = null;
+
+  for (const p of candidates) {
+    const pName = String(p.name || '').trim();
+    if (!pName) continue;
+
+    // 2. ชื่อตรงกันเป๊ะ (ไม่สนตัวพิมพ์เล็ก/ใหญ่)
+    if (pName.toLowerCase() === validName.toLowerCase()) {
+      return { project: p, score: 0.99, matchType: 'exact_name' };
+    }
+
+    const normCand = normalizeProjectMatchText(pName);
+    const compactCand = normCand.replace(/\s+/g, '');
+    if (!normCand) continue;
+
+    if (normCand === normInput || (compactInput.length >= 4 && compactCand === compactInput)) {
+      return { project: p, score: 0.98, matchType: 'normalized_exact' };
+    }
+
+    let score = 0;
+    let matchType = 'fuzzy';
+
+    // 3. ชื่อหนึ่งเป็นส่วนหนึ่งของอีกชื่อหนึ่ง (Containment)
+    const minCompactLen = Math.min(compactInput.length, compactCand.length);
+    const maxCompactLen = Math.max(compactInput.length, compactCand.length);
+    if (minCompactLen >= 4 && (compactCand.includes(compactInput) || compactInput.includes(compactCand))) {
+      const lenRatio = minCompactLen / maxCompactLen;
+      score = Math.max(score, 0.72 + lenRatio * 0.22);
+      matchType = 'substring';
+    }
+
+    // 4. เปรียบเทียบ Token + Bigram Dice (รองรับทั้งไทยและอังกฤษ)
+    const candTokens = normCand.split(' ').filter(t => t.length >= 2);
+    let tokenScore = 0;
+    if (inputTokens.length > 0 && candTokens.length > 0) {
+      let matchedTokens = 0;
+      inputTokens.forEach(tk => {
+        if (candTokens.some(ct => ct === tk || (tk.length >= 3 && ct.includes(tk)) || (ct.length >= 3 && tk.includes(ct)))) {
+          matchedTokens++;
+        }
+      });
+      const recallInput = matchedTokens / inputTokens.length;
+      const recallCand = matchedTokens / candTokens.length;
+      tokenScore = (recallInput * 0.65) + (recallCand * 0.35);
+    }
+
+    const diceScore = getCharacterBigramDice(compactInput, compactCand);
+    const combinedFuzzy = Math.max(
+      diceScore,
+      tokenScore > 0 ? (tokenScore * 0.55 + diceScore * 0.45) : diceScore
+    );
+
+    if (combinedFuzzy > score) {
+      score = combinedFuzzy;
+      matchType = 'fuzzy';
+    }
+
+    if (!best || score > best.score) {
+      best = { project: p, score, matchType };
+    }
+  }
+
+  // รับผลจับคู่เมื่อคะแนนความมั่นใจ >= 0.62
+  if (best && best.score >= 0.62) {
+    return best;
+  }
+  return null;
+}
+
+// ==========================================
 // ระบบย่อขนาดและบีบอัดรูปภาพให้ไม่เกินขนาดเป้าหมาย (100 KB / 50 KB / 10 KB)
 // ==========================================
 function getBase64ByteLength(base64Str) {
@@ -773,9 +944,32 @@ async function processSiteVisitImagesWithAI() {
       year: 'numeric'
     });
 
+    const rawAiProjId = String(aiResult.projectId || '').trim();
+    const rawAiProjName = String(aiResult.projectName || '').trim();
+
+    let resolvedProjectId = '';
+    let resolvedProjectName = '';
+    let autoMatchedInfo = null;
+
+    if (targetProjectObj) {
+      // ผู้ใช้เลือกโครงการเป้าหมายเอง -> ยึดตามโครงการที่เลือกเสมอ
+      resolvedProjectId = targetProjectObj.id || rawAiProjId || 'Unknown';
+      resolvedProjectName = targetProjectObj.name || rawAiProjName || 'ไม่ระบุชื่อโครงการ';
+    } else {
+      // โหมดเลือกอัตโนมัติ (auto) -> จับคู่กับโครงการที่มีอยู่ในระบบ (Sales / Dealer / Merge Rules)
+      autoMatchedInfo = matchExistingProjectFromAiResult(rawAiProjId, rawAiProjName);
+      if (autoMatchedInfo && autoMatchedInfo.project) {
+        resolvedProjectId = autoMatchedInfo.project.id || rawAiProjId || 'Unknown';
+        resolvedProjectName = autoMatchedInfo.project.name || rawAiProjName || 'ไม่ระบุชื่อโครงการ';
+      } else {
+        resolvedProjectId = rawAiProjId || 'Unknown';
+        resolvedProjectName = rawAiProjName || 'ไม่ระบุชื่อโครงการ';
+      }
+    }
+
     const siteLog = {
-      projectId: aiResult.projectId || (targetProjectObj ? targetProjectObj.id : '') || 'Unknown',
-      projectName: aiResult.projectName || (targetProjectObj ? targetProjectObj.name : 'ไม่ระบุชื่อโครงการ'),
+      projectId: resolvedProjectId,
+      projectName: resolvedProjectName,
       contractor: aiResult.contractor || '-',
       visitDate: aiResult.visitDate || currentDateStr,
       siteProgress: aiResult.siteProgress || '-',
@@ -789,11 +983,21 @@ async function processSiteVisitImagesWithAI() {
       createdAt: new Date().toISOString()
     };
 
+    if (rawAiProjName && rawAiProjName !== resolvedProjectName) {
+      siteLog.aiDetectedProjectName = rawAiProjName;
+    }
+
     await dbSave('site_visits', siteLog);
 
     if (fillBar) fillBar.style.width = '100%';
     if (percentText) percentText.textContent = '100%';
-    if (statusText) statusText.textContent = 'วิเคราะห์และรวมข้อมูลสรุปเรียบร้อยแล้ว!';
+    if (statusText) {
+      if (autoMatchedInfo && autoMatchedInfo.project) {
+        statusText.textContent = `จับคู่เข้าโครงการ "${resolvedProjectName}" (${resolvedProjectId}) อัตโนมัติเรียบร้อยแล้ว!`;
+      } else {
+        statusText.textContent = `วิเคราะห์และบันทึกข้อมูลโครงการ "${resolvedProjectName}" เรียบร้อยแล้ว!`;
+      }
+    }
 
     await loadSiteVisitLogsFromDB();
 
@@ -802,7 +1006,7 @@ async function processSiteVisitImagesWithAI() {
       if (startBtn) startBtn.disabled = false;
       clearSelectedSiteImages();
       closeSiteVisitModal();
-    }, 600);
+    }, autoMatchedInfo ? 1100 : 600);
   } catch (err) {
     console.error('AI analysis failed:', err);
     alert('เกิดข้อผิดพลาดในการวิเคราะห์ AI: ' + err.message);
@@ -817,14 +1021,28 @@ async function processSiteVisitImagesWithAI() {
 async function callGeminiFlashLiteVision(imgObjs, targetProjectObj) {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${geminiApiKey}`;
 
+  let existingProjectsPromptSection = '';
+  if (!targetProjectObj) {
+    const existingCandidates = getExistingProjectCandidates().slice(0, 250);
+    if (existingCandidates.length > 0) {
+      const catalogLines = existingCandidates
+        .map(p => `- รหัส: ${p.id || '-'} | ชื่อโครงการ: ${p.name}`)
+        .join('\n');
+      existingProjectsPromptSection = `
+รายชื่อโครงการที่มีอยู่ในระบบ Dashboard ปัจจุบัน (หากชื่อหรือรหัสโครงการในภาพตรงกันหรือหมายถึงโครงการเดียวกัน แม้จะย่อชื่อ สะกดต่างเล็กน้อย หรือมีคำว่าโครงการนำหน้า ให้เลือกใช้ "projectId" และ "projectName" ให้ตรงกับรายการด้านล่างนี้ทุกตัวอักษร):
+${catalogLines}
+`;
+    }
+  }
+
   const promptText = `
 คุณเป็นผู้ช่วยวิศวกรและผู้จัดการฝ่ายขาย สรุปข้อมูลรายงานประวัติการเข้าเยี่ยมหน้างาน (Site Visit) จากภาพที่แนบมาทั้งหมดนี้ (มีจำนวน ${imgObjs.length} ภาพ อาจประกอบด้วยภาพสภาพหน้างาน ภาพเอกสาร หรือป้ายโครงการ ให้เชื่อมโยงและสังเคราะห์ข้อมูลทั้งหมดเข้าด้วยกันเป็นรายงานเดียว)
-โครงการเป้าหมายเบื้องต้น: ${targetProjectObj ? `${targetProjectObj.name} (รหัส: ${targetProjectObj.id})` : 'ระบุจากข้อมูลในภาพ'}
-
+โครงการเป้าหมายเบื้องต้น: ${targetProjectObj ? `${targetProjectObj.name} (รหัส: ${targetProjectObj.id})` : 'ระบุจากข้อมูลในภาพและจับคู่กับรายชื่อโครงการที่มีอยู่ในระบบ'}
+${existingProjectsPromptSection}
 โปรดอ่านข้อความ ปริมาณสินค้า วันที่ และความคืบหน้า แล้วตอบกลับเป็นรูปแบบ JSON บริสุทธิ์ (Pure JSON) เท่านั้น โดยมีโครงสร้างดังนี้:
 {
-  "projectId": "รหัสโครงการ เช่น P000422560 (ถ้าอ่านได้ให้ดึงมา ถ้าไม่มีให้ใส่ว่าง)",
-  "projectName": "ชื่อโครงการ (เช่น Bangna Mall KM8 หรือ New Chemical Factory Chang-MKS)",
+  "projectId": "รหัสโครงการ เช่น P000422560 (หากตรงกับโครงการในระบบให้ใช้รหัสจากระบบเป๊ะๆ ถ้าไม่มีให้ใส่ว่าง)",
+  "projectName": "ชื่อโครงการ (หากตรงกับโครงการในระบบให้ใช้ชื่อจากระบบเป๊ะๆ เพื่อเชื่อมเข้า Dashboard อัตโนมัติ)",
   "contractor": "ชื่อบริษัทผู้รับเหมา (เช่น บ.ซี.อี.เอส. จก.)",
   "visitDate": "วันที่และเวลาเข้าเยี่ยม เช่น 05/11/2026",
   "siteProgress": "สรุปแผนงานและความคืบหน้าหน้างาน และการใช้งานสินค้าปัจจุบันอย่างกระชับ สังเคราะห์จากทุกภาพรวมกัน",
